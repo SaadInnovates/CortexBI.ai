@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "abia"
+version = "0.1.0"
+description = "Autonomous Business Intelligence Agent built with LangGraph"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langchain-core>=0.3.34",
+    "langchain-groq>=0.2.4",
+    "langgraph>=0.3.18",
+    "numpy>=2.1.0",
+    "pandas>=2.2.3",
+    "plotly>=6.0.0",
+    "pymongo>=4.11.1",
+    "python-dotenv>=1.0.1",
+    "scikit-learn>=1.6.1",
+    "streamlit>=1.43.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.5",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

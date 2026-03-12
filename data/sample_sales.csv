@@ -1,0 +1,15 @@
+order_date,region,product,customer_segment,revenue,cost,units
+2025-01-05,North,Analytics Suite,Enterprise,42000,26000,32
+2025-01-12,South,Analytics Suite,SMB,28000,17200,21
+2025-01-19,West,Insights Cloud,Enterprise,39000,24000,28
+2025-02-02,North,Insights Cloud,Mid-Market,41000,25100,29
+2025-02-16,East,Analytics Suite,Enterprise,45000,27500,35
+2025-02-28,South,Reporting Hub,SMB,24000,15100,18
+2025-03-10,North,Reporting Hub,Mid-Market,26500,16000,20
+2025-03-21,West,Analytics Suite,Enterprise,47000,28900,36
+2025-04-03,East,Insights Cloud,Enterprise,49500,30100,38
+2025-04-19,South,Reporting Hub,SMB,22500,14900,17
+2025-05-08,North,Analytics Suite,Enterprise,112000,70500,82
+2025-05-22,West,Insights Cloud,Mid-Market,52000,31600,40
+2025-06-06,East,Analytics Suite,Enterprise,54000,32900,42
+2025-06-20,South,Reporting Hub,SMB,21500,14300,16
