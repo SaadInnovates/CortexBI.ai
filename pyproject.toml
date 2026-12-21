@@ -45,11 +45,13 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S", "PT", "N", "C4", "PL
 ignore = ["PLR0913", "PLR2004"]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101", "PLR2004"]
-"tests/**" = ["S101", "PLR2004"]
+"**/tests/**" = ["S101", "PLR2004", "PLR0917"]  # pytest fixtures are positional by design
+"tests/**" = ["S101", "PLR2004", "PLR0917"]
 # Identifiers go through quote_ident, grains/aggregations are enum-validated and
 # values are bound parameters; see the module docstring.
 "packages/cortexbi_core/src/cortexbi_core/analytics/engine.py" = ["S608"]
+# The SQL sandbox builds queries by design, behind sqlglot validation and a locked DuckDB.
+"packages/cortexbi_core/src/cortexbi_core/agents/sql.py" = ["S608"]
 # Exceptions are named after HTTP statuses (NotFound, Conflict), not "...Error".
 "apps/api/src/cortexbi_api/errors.py" = ["N818"]
 

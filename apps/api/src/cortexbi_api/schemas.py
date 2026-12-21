@@ -6,11 +6,11 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from cortexbi_core.analytics.models import SemanticModel
 
-from .models import DatasetStatus, Role, RunStatus
+from .models import DatasetStatus, ReviewPolicy, Role, RunStatus
 
 
 class Schema(BaseModel):
@@ -65,11 +65,17 @@ class WorkspaceIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 
 
+class WorkspaceUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    review_policy: ReviewPolicy | None = None
+
+
 class WorkspaceOut(Schema):
     id: uuid.UUID
     name: str
     slug: str
     role: Role
+    review_policy: ReviewPolicy
     created_at: datetime
 
 
@@ -160,7 +166,57 @@ class RunOut(Schema):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    llm_usage: dict[str, Any]
+    review_reason: str | None
+    review_decision: str | None
+    reviewed_at: datetime | None
 
 
 class RunDetail(RunOut):
     result: dict[str, Any] | None
+    review_feedback: str | None
+
+
+class ReviewIn(BaseModel):
+    decision: Literal["approve", "request_changes"]
+    feedback: str | None = Field(default=None, max_length=4000)
+
+    @model_validator(mode="after")
+    def _feedback_required(self) -> ReviewIn:
+        if self.decision == "request_changes" and not (self.feedback or "").strip():
+            raise ValueError("feedback is required when requesting changes")
+        return self
+
+
+# ----------------------------------------------------------------------------- chat
+
+
+class ConversationIn(BaseModel):
+    dataset_id: uuid.UUID
+    title: str | None = Field(default=None, max_length=200)
+
+
+class ConversationOut(Schema):
+    id: uuid.UUID
+    dataset_id: uuid.UUID
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChatMessageOut(Schema):
+    id: int
+    seq: int
+    role: str
+    content: str
+    artifacts: dict[str, Any]
+    usage: dict[str, Any]
+    created_at: datetime
+
+
+class ConversationDetail(ConversationOut):
+    messages: list[ChatMessageOut]
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)

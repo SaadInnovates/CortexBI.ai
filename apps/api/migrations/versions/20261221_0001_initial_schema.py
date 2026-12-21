@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-from cortexbi_api.models import TENANT_TABLES
+from cortexbi_api.models import TENANT_TABLES_0001 as TENANT_TABLES
 from cortexbi_api.settings import get_settings
 
 revision: str = "0001"

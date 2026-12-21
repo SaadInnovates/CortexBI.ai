@@ -15,7 +15,7 @@ from . import __version__
 from .deps import ACCESS_COOKIE, REFRESH_COOKIE
 from .errors import install_error_handlers, problem
 from .observability import RequestContextMiddleware, configure_logging
-from .routers import auth, datasets, runs, workspaces
+from .routers import auth, chat, datasets, runs, workspaces
 from .services import Services, build_services
 from .settings import Settings, get_settings
 
@@ -101,7 +101,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.add_middleware(RequestContextMiddleware)
 
     api = APIRouter(prefix=API_PREFIX)
-    for router in (auth.router, workspaces.router, datasets.router, runs.router):
+    for router in (auth.router, workspaces.router, datasets.router, runs.router, chat.router):
         api.include_router(router)
     app.include_router(api)
 

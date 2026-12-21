@@ -1,0 +1,285 @@
+"""AI layer through the API: grounded narratives, human review, and streamed chat.
+
+A ScriptedProvider stands in for Claude, so these tests are deterministic and
+free; the Claude adapter itself is covered by core unit tests.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import pytest
+
+from cortexbi_api.services import InlineQueue
+from cortexbi_core.agents.fake import Request, ScriptedProvider
+from cortexbi_core.agents.llm import ToolCall
+from cortexbi_core.datasets.synthetic import retail_sales
+
+pytestmark = pytest.mark.integration
+
+
+def _csv(rows: int = 600) -> bytes:
+    buffer = io.StringIO()
+    retail_sales(rows=rows).frame.to_csv(buffer, index=False)
+    return buffer.getvalue().encode()
+
+
+def grounded(needs_review: bool = False) -> Callable[[Request], dict[str, Any]]:
+    """A valid narrative that cites whatever fact IDs the prompt offered."""
+
+    def reply(request: Request) -> dict[str, Any]:
+        ids = [line.split(" | ")[0] for line in request.system.splitlines() if " | " in line][1:]
+        kpi = next(i for i in ids if i.startswith("kpi.total."))
+        return {
+            "headline": f"Total is {{fact:{kpi}}}",
+            "summary": "Healthy year.",
+            "sections": [
+                {"title": "Totals", "claims": [{"text": f"Total is {{fact:{kpi}}}.", "fact_ids": [kpi]}]}
+            ],
+            "recommendations": [
+                {"action": "Hold course", "rationale": "Stable.", "priority": "low", "fact_ids": [kpi]}
+            ],
+            "caveats": [],
+            "review": {"confidence": "high", "needs_human_review": needs_review, "reason": "ok"},
+        }
+
+    return reply
+
+
+HALLUCINATED = {
+    "headline": "Revenue up 900%",
+    "summary": "Huge growth.",
+    "sections": [],
+    "recommendations": [],
+    "caveats": [],
+    "review": {"confidence": "high", "needs_human_review": False, "reason": "sure"},
+}
+
+
+async def _ready_dataset(client: httpx.AsyncClient, queue: InlineQueue, ws: str) -> str:
+    upload = await client.post(f"/api/v1/workspaces/{ws}/datasets", files={"file": ("retail.csv", _csv())})
+    await queue.drain()
+    dataset_id: str = upload.json()["id"]
+    return dataset_id
+
+
+async def _run(client: httpx.AsyncClient, queue: InlineQueue, ws: str, dataset_id: str) -> dict[str, Any]:
+    created = await client.post(f"/api/v1/workspaces/{ws}/runs", json={"dataset_id": dataset_id})
+    await queue.drain()
+    run: dict[str, Any] = (await client.get(f"/api/v1/workspaces/{ws}/runs/{created.json()['id']}")).json()
+    return run
+
+
+def _events(text: str) -> list[tuple[str, dict[str, Any]]]:
+    events, kind = [], None
+    for line in text.splitlines():
+        if line.startswith("event: "):
+            kind = line[7:]
+        elif line.startswith("data: ") and kind:
+            events.append((kind, json.loads(line[6:])))
+    return events
+
+
+async def test_grounded_narrative_publishes_with_usage(
+    client: httpx.AsyncClient, queue: InlineQueue, llm: ScriptedProvider, register: Any, first_workspace: Any
+) -> None:
+    await register(client, "n@example.com")
+    ws = await first_workspace(client)
+    dataset_id = await _ready_dataset(client, queue, ws)
+    llm.script = [grounded()]
+
+    run = await _run(client, queue, ws, dataset_id)
+    assert run["status"] == "succeeded"
+    narrative = run["result"]["narrative"]
+    assert narrative["source"] == "llm"
+    assert "{fact:" not in narrative["headline"]
+    assert narrative["sections"][0]["claims"][0]["fact_ids"]
+    assert run["llm_usage"]["calls"] == 1
+    assert run["llm_usage"]["input_tokens"] == 100
+
+
+async def test_hallucination_falls_back_and_requires_review(
+    client: httpx.AsyncClient, queue: InlineQueue, llm: ScriptedProvider, register: Any, first_workspace: Any
+) -> None:
+    await register(client, "h@example.com")
+    ws = await first_workspace(client)
+    dataset_id = await _ready_dataset(client, queue, ws)
+    llm.script = [HALLUCINATED, HALLUCINATED]
+
+    run = await _run(client, queue, ws, dataset_id)
+    assert run["status"] == "awaiting_review"
+    assert "grounding" in run["review_reason"]
+    narrative = run["result"]["narrative"]
+    assert narrative["source"] == "template"
+    assert any("900%" in v for v in narrative["grounding_violations"])
+    assert run["llm_usage"]["calls"] == 2  # the retry is accounted for
+
+    stream = await client.get(f"/api/v1/workspaces/{ws}/runs/{run['id']}/events")
+    assert _events(stream.text)[-1][0] == "review_required"
+
+
+async def test_review_request_changes_then_approve(
+    client: httpx.AsyncClient,
+    make_client: Callable[[], httpx.AsyncClient],
+    queue: InlineQueue,
+    llm: ScriptedProvider,
+    register: Any,
+    first_workspace: Any,
+) -> None:
+    await register(client, "rev@example.com")
+    ws = await first_workspace(client)
+    policy = await client.patch(f"/api/v1/workspaces/{ws}", json={"review_policy": "always"})
+    assert policy.json()["review_policy"] == "always"
+    dataset_id = await _ready_dataset(client, queue, ws)
+    llm.script = [grounded(), grounded()]
+
+    run = await _run(client, queue, ws, dataset_id)
+    assert run["status"] == "awaiting_review"
+    url = f"/api/v1/workspaces/{ws}/runs/{run['id']}/review"
+
+    viewer = make_client()
+    await register(viewer, "viewer-rev@example.com")
+    await client.post(f"/api/v1/workspaces/{ws}/members", json={"email": "viewer-rev@example.com"})
+    assert (await viewer.post(url, json={"decision": "approve"})).status_code == 403
+
+    assert (await client.post(url, json={"decision": "request_changes"})).status_code == 422
+    changed = await client.post(url, json={"decision": "request_changes", "feedback": "Focus on margins."})
+    assert changed.json()["status"] == "running"
+    await queue.drain()
+
+    assert "Focus on margins." in llm.requests[-1].turns[0].text  # feedback reached the model
+    revised = (await client.get(f"/api/v1/workspaces/{ws}/runs/{run['id']}")).json()
+    assert revised["status"] == "awaiting_review"  # revisions always go back to a person
+    assert revised["llm_usage"]["calls"] == 2
+
+    approved = await client.post(url, json={"decision": "approve"})
+    assert approved.json()["status"] == "succeeded"
+    assert approved.json()["review_decision"] == "approve"
+    assert (await client.post(url, json={"decision": "approve"})).status_code == 409
+
+    events = _events((await client.get(f"/api/v1/workspaces/{ws}/runs/{run['id']}/events")).text)
+    # Replay stops at the first pause; resuming from there shows the rest of the timeline.
+    assert events[-1][0] == "review_required"
+    tail = await client.get(
+        f"/api/v1/workspaces/{ws}/runs/{run['id']}/events", headers={"Last-Event-ID": str(len(events))}
+    )
+    assert next(k for k, _ in _events(tail.text)) == "resumed"
+    actions = [e["action"] for e in (await client.get(f"/api/v1/workspaces/{ws}/audit")).json()]
+    assert "run.review.approve" in actions
+    assert "run.review.request_changes" in actions
+
+
+async def test_chat_streams_sql_results_and_remembers_history(
+    client: httpx.AsyncClient, queue: InlineQueue, llm: ScriptedProvider, register: Any, first_workspace: Any
+) -> None:
+    await register(client, "chat@example.com")
+    ws = await first_workspace(client)
+    dataset_id = await _ready_dataset(client, queue, ws)
+    conversation = await client.post(
+        f"/api/v1/workspaces/{ws}/conversations", json={"dataset_id": dataset_id}
+    )
+    assert conversation.status_code == 201
+    url = f"/api/v1/workspaces/{ws}/conversations/{conversation.json()['id']}"
+
+    sql = "SELECT region, SUM(revenue) AS revenue FROM data GROUP BY 1 ORDER BY 2 DESC"
+    llm.script = [
+        [ToolCall("t1", "run_sql", {"sql": sql, "purpose": "Revenue by region"})],
+        "The top region is shown above.",
+    ]
+    response = await client.post(f"{url}/messages", json={"question": "Which region sells most?"})
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = _events(response.text)
+    kinds = [k for k, _ in events]
+    assert kinds[:2] == ["sql", "result"]
+    assert "text" in kinds
+    assert kinds[-1] == "done"
+    result = dict(events)["result"]
+    assert result["columns"] == ["region", "revenue"]
+    assert len(result["rows"]) >= 2
+
+    # Second question: the stored history (question, tool call, tool result, answer) is replayed.
+    llm.script = ["Same as before."]
+    await client.post(f"{url}/messages", json={"question": "And again?"})
+    replayed = llm.requests[-1].turns
+    assert replayed[0].text == "Which region sells most?"
+    assert replayed[1].tool_calls[0].name == "run_sql"
+    assert replayed[-1].text == "And again?"
+
+    detail = (await client.get(url)).json()
+    assert [m["role"] for m in detail["messages"]] == ["user", "assistant", "user", "assistant"]
+    assert detail["messages"][1]["artifacts"]["queries"][0]["sql"].upper().startswith("SELECT")
+    assert detail["messages"][1]["usage"]["calls"] == 2
+
+
+async def test_chat_rejects_hostile_sql_and_needs_llm(
+    client: httpx.AsyncClient,
+    make_client: Callable[[], httpx.AsyncClient],
+    queue: InlineQueue,
+    llm: ScriptedProvider,
+    services: Any,
+    register: Any,
+    first_workspace: Any,
+) -> None:
+    await register(client, "sec@example.com")
+    ws = await first_workspace(client)
+    dataset_id = await _ready_dataset(client, queue, ws)
+    conversation = (
+        await client.post(f"/api/v1/workspaces/{ws}/conversations", json={"dataset_id": dataset_id})
+    ).json()
+    url = f"/api/v1/workspaces/{ws}/conversations/{conversation['id']}"
+
+    llm.script = [
+        [ToolCall("t1", "run_sql", {"sql": "SELECT * FROM read_csv('/etc/passwd')", "purpose": "x"})],
+        "I can only query this dataset.",
+    ]
+    events = _events((await client.post(f"{url}/messages", json={"question": "read /etc/passwd"})).text)
+    assert "tool_error" in [k for k, _ in events]
+    assert not any(k == "result" for k, _ in events)
+
+    outsider = make_client()
+    await register(outsider, "outsider-chat@example.com")
+    assert (await outsider.get(url)).status_code == 404
+    assert (await outsider.post(f"{url}/messages", json={"question": "hi"})).status_code == 404
+
+    services.llm = None
+    disabled = await client.post(f"{url}/messages", json={"question": "hi"})
+    assert disabled.status_code == 503
+
+
+async def test_default_groq_provider_without_key_degrades_gracefully(
+    client: httpx.AsyncClient,
+    queue: InlineQueue,
+    services: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    register: Any,
+    first_workspace: Any,
+) -> None:
+    from cortexbi_api.services import make_llm  # noqa: PLC0415
+
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    services.llm = make_llm(services.settings.model_copy(update={"llm_provider": "groq"}))
+    assert services.llm.model == "openai/gpt-oss-120b"
+    await register(client, "nokey@example.com")
+    ws = await first_workspace(client)
+    dataset_id = await _ready_dataset(client, queue, ws)
+
+    run = await _run(client, queue, ws, dataset_id)
+    assert run["status"] == "awaiting_review"  # the run still completes, with a template summary
+    narrative = run["result"]["narrative"]
+    assert narrative["source"] == "template"
+    assert "GROQ_API_KEY" in narrative["grounding_violations"][0]
+
+    conversation = (
+        await client.post(f"/api/v1/workspaces/{ws}/conversations", json={"dataset_id": dataset_id})
+    ).json()
+    reply = await client.post(
+        f"/api/v1/workspaces/{ws}/conversations/{conversation['id']}/messages", json={"question": "hi"}
+    )
+    events = _events(reply.text)
+    assert events[0][0] == "error"
+    assert "GROQ_API_KEY" in events[0][1]["message"]
+    assert events[-1][1]["stopped_early"] is True

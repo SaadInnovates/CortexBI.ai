@@ -10,8 +10,8 @@ from sqlalchemy import func, select
 from .. import audit
 from ..deps import AdminCtx, CurrentUser, SessionDep, ViewerCtx, client_ip
 from ..errors import Conflict, Forbidden, NotFound
-from ..models import AuditLog, Membership, Role, User, Workspace
-from ..schemas import AuditOut, MemberIn, MemberOut, RoleIn, WorkspaceIn, WorkspaceOut
+from ..models import AuditLog, Membership, ReviewPolicy, Role, User, Workspace
+from ..schemas import AuditOut, MemberIn, MemberOut, RoleIn, WorkspaceIn, WorkspaceOut, WorkspaceUpdate
 from .auth import slugify
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
@@ -19,7 +19,12 @@ router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
 def _out(workspace: Workspace, role: Role) -> WorkspaceOut:
     return WorkspaceOut(
-        id=workspace.id, name=workspace.name, slug=workspace.slug, role=role, created_at=workspace.created_at
+        id=workspace.id,
+        name=workspace.name,
+        slug=workspace.slug,
+        role=role,
+        review_policy=ReviewPolicy(workspace.review_policy or ReviewPolicy.AUTO),
+        created_at=workspace.created_at,
     )
 
 
@@ -58,18 +63,22 @@ async def get_workspace(ctx: ViewerCtx) -> WorkspaceOut:
 
 
 @router.patch("/{workspace_id}")
-async def rename_workspace(body: WorkspaceIn, request: Request, ctx: AdminCtx) -> WorkspaceOut:
+async def update_workspace(body: WorkspaceUpdate, request: Request, ctx: AdminCtx) -> WorkspaceOut:
     workspace = await ctx.session.get(Workspace, ctx.workspace_id)
     if workspace is None:
         raise NotFound()
-    workspace.name = body.name
+    changes = body.model_dump(exclude_none=True, mode="json")
+    if "name" in changes:
+        workspace.name = changes["name"]
+    if "review_policy" in changes:
+        workspace.review_policy = ReviewPolicy(changes["review_policy"])
     audit.record(
         ctx.session,
-        "workspace.renamed",
+        "workspace.updated",
         actor_id=ctx.user.id,
         workspace_id=ctx.workspace_id,
         ip=client_ip(request),
-        name=body.name,
+        **changes,
     )
     await ctx.session.commit()
     return _out(workspace, ctx.role)

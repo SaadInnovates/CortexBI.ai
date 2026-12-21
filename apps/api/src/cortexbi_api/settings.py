@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000"]
     cookie_secure: bool = False
 
+    # AI layer. "groq" (default, GROQ_API_KEY) or "anthropic" (ANTHROPIC_API_KEY or `ant auth login`);
+    # "none" disables chat and uses template narratives; "fake" is for tests.
+    # llm_model empty means the provider's default model.
+    llm_provider: Literal["groq", "anthropic", "fake", "none"] = "groq"
+    llm_model: str | None = None
+    chat_rate_limit_per_minute: int = 20
+    chat_max_exchanges: int = 40
+
     max_upload_bytes: int = 100 * 1024 * 1024
     max_ingest_rows: int = 5_000_000
     auth_rate_limit_per_minute: int = 10

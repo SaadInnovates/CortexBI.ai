@@ -1,4 +1,4 @@
-.PHONY: install up down lint format typecheck test test-legacy snapshots check migrate api worker
+.PHONY: install up down lint format typecheck test test-legacy snapshots check migrate api worker evals evals-live
 
 install:            ## Install Python workspace + git hooks
 	uv sync
@@ -40,3 +40,9 @@ snapshots:          ## Regenerate characterization snapshots (intentional change
 	CORTEXBI_UPDATE_SNAPSHOTS=1 uv run pytest tests/characterization
 
 check: lint typecheck test test-legacy
+
+evals:              ## Validate the eval harness offline (free)
+	uv run python -m cortexbi_core.evals --provider oracle
+
+evals-live:         ## Run the golden questions against Groq (uses API credits)
+	uv run python -m cortexbi_core.evals --provider groq

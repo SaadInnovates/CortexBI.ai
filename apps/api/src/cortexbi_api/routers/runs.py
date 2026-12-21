@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Request, status
@@ -15,9 +16,9 @@ from .. import audit
 from ..db import set_tenant
 from ..deps import EditorCtx, ServicesDep, ViewerCtx, WorkspaceContext, client_ip
 from ..errors import Conflict, NotFound
-from ..events import TERMINAL_EVENTS, channel, serialize
-from ..models import AnalysisRun, DatasetStatus, RunEvent
-from ..schemas import RunDetail, RunIn, RunOut
+from ..events import TERMINAL_EVENTS, channel, emit, serialize
+from ..models import AnalysisRun, DatasetStatus, RunEvent, RunStatus
+from ..schemas import ReviewIn, RunDetail, RunIn, RunOut
 from ..services import Services
 from .datasets import _get_dataset, latest_version
 
@@ -60,6 +61,63 @@ async def create_run(body: RunIn, request: Request, ctx: EditorCtx, services: Se
     await ctx.session.commit()
     await services.queue.enqueue("run_analysis", workspace_id=str(ctx.workspace_id), run_id=str(run.id))
     return RunOut.model_validate(run)
+
+
+@router.post("/{run_id}/review")
+async def review_run(
+    run_id: uuid.UUID, body: ReviewIn, request: Request, ctx: EditorCtx, services: ServicesDep
+) -> RunDetail:
+    """Approve the run's narrative, or send it back with feedback for a revision."""
+    run = await ctx.session.scalar(
+        select(AnalysisRun)
+        .where(AnalysisRun.id == run_id, AnalysisRun.workspace_id == ctx.workspace_id)
+        .with_for_update()  # two reviewers clicking at once: only one decision wins
+    )
+    if run is None:
+        raise NotFound("Run not found")
+    if RunStatus(run.status) is not RunStatus.AWAITING_REVIEW:
+        raise Conflict(f"The run is {run.status}, not awaiting review")
+
+    now = datetime.now(UTC)
+    run.review_decision, run.reviewed_by, run.reviewed_at = body.decision, ctx.user.id, now
+    run.review_feedback = body.feedback
+    audit.record(
+        ctx.session,
+        f"run.review.{body.decision}",
+        actor_id=ctx.user.id,
+        workspace_id=ctx.workspace_id,
+        target_type="run",
+        target_id=run.id,
+        ip=client_ip(request),
+    )
+    if body.decision == "approve":
+        run.status, run.finished_at = RunStatus.SUCCEEDED, now
+        await ctx.session.commit()
+        await emit(
+            ctx.session,
+            services.redis,
+            workspace_id=ctx.workspace_id,
+            run_id=run.id,
+            type="completed",
+            message="Approved by reviewer",
+            data={"reviewer": str(ctx.user.id)},
+        )
+    else:
+        run.status = RunStatus.RUNNING
+        await ctx.session.commit()
+        await emit(
+            ctx.session,
+            services.redis,
+            workspace_id=ctx.workspace_id,
+            run_id=run.id,
+            type="resumed",
+            message="Changes requested; revising the narrative",
+            data={"feedback": body.feedback},
+        )
+        await services.queue.enqueue(
+            "revise_narrative", workspace_id=str(ctx.workspace_id), run_id=str(run.id)
+        )
+    return RunDetail.model_validate(run)
 
 
 @router.get("")

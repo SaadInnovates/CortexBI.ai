@@ -43,6 +43,14 @@ class Role(StrEnum):
         return self.rank >= other.rank
 
 
+class ReviewPolicy(StrEnum):
+    """When a run's AI narrative must be approved by a person before it is final."""
+
+    AUTO = "auto"  # when the model, the grounding check or the data quality signals doubt
+    ALWAYS = "always"
+    NEVER = "never"
+
+
 class DatasetStatus(StrEnum):
     PENDING = "pending"
     INGESTING = "ingesting"
@@ -53,6 +61,7 @@ class DatasetStatus(StrEnum):
 class RunStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
+    AWAITING_REVIEW = "awaiting_review"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
 
@@ -99,6 +108,9 @@ class Workspace(IdMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     slug: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
     created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+    review_policy: Mapped[ReviewPolicy] = mapped_column(
+        String(16), default=ReviewPolicy.AUTO, server_default=ReviewPolicy.AUTO.value, nullable=False
+    )
 
 
 class Membership(IdMixin, TimestampMixin, Base):
@@ -171,6 +183,14 @@ class AnalysisRun(IdMixin, TimestampMixin, Base):
     created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    llm_usage: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default="{}", nullable=False
+    )
+    review_reason: Mapped[str | None] = mapped_column(Text)
+    review_decision: Mapped[str | None] = mapped_column(String(24))
+    review_feedback: Mapped[str | None] = mapped_column(Text)
+    reviewed_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class RunEvent(Base):
@@ -189,4 +209,41 @@ class RunEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
-TENANT_TABLES = ("datasets", "dataset_versions", "analysis_runs", "run_events")
+class Conversation(IdMixin, TimestampMixin, Base):
+    __tablename__ = "conversations"
+    __table_args__ = (Index("ix_conversations_workspace_updated", "workspace_id", "updated_at"),)
+
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    dataset_id: Mapped[uuid.UUID] = _uuid_fk("datasets.id")
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+
+
+class ChatMessage(Base):
+    """One displayed message. Assistant rows also store the provider turns needed to replay history."""
+
+    __tablename__ = "chat_messages"
+    __table_args__ = (UniqueConstraint("conversation_id", "seq", name="uq_chat_messages_conversation_seq"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    conversation_id: Mapped[uuid.UUID] = _uuid_fk("conversations.id")
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    artifacts: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    turns: Mapped[list[Any]] = mapped_column(JSONB, default=list, nullable=False)
+    usage: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+TENANT_TABLES = (
+    "datasets",
+    "dataset_versions",
+    "analysis_runs",
+    "run_events",
+    "conversations",
+    "chat_messages",
+)
+# Tables that existed when RLS was first enabled (migration 0001); later migrations add their own.
+TENANT_TABLES_0001 = TENANT_TABLES[:4]

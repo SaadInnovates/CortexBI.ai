@@ -27,6 +27,7 @@ from cortexbi_api import jobs
 from cortexbi_api.main import create_app
 from cortexbi_api.services import InlineQueue, Services, build_services
 from cortexbi_api.settings import Settings
+from cortexbi_core.agents.fake import ScriptedProvider
 
 PG = os.environ.get("CORTEXBI_TEST_PG", "localhost:5433")
 OWNER_URL = f"postgresql+asyncpg://cortexbi:cortexbi@{PG}/cortexbi_test"
@@ -35,7 +36,7 @@ REDIS_URL = os.environ.get("CORTEXBI_TEST_REDIS", "redis://localhost:6379/15")
 ORIGIN = "http://localhost:3000"
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 TABLES = (
-    "run_events, analysis_runs, dataset_versions, datasets, memberships, "
+    "chat_messages, conversations, run_events, analysis_runs, dataset_versions, datasets, memberships, "
     "refresh_tokens, workspaces, users, audit_log"
 )
 
@@ -83,6 +84,7 @@ def settings(tmp_path: Path) -> Settings:
             "storage_backend": "local",
             "local_storage_path": str(tmp_path / "storage"),
             "auth_rate_limit_per_minute": 1000,
+            "llm_provider": "none",  # AI tests install a ScriptedProvider via the `llm` fixture
         }
     )
 
@@ -94,12 +96,25 @@ async def services(migrated: None, settings: Settings) -> AsyncIterator[Services
         await connection.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
     await owner.dispose()
 
-    queue = InlineQueue(handlers={"ingest_dataset": jobs.ingest_dataset, "run_analysis": jobs.run_analysis})
+    queue = InlineQueue(
+        handlers={
+            "ingest_dataset": jobs.ingest_dataset,
+            "run_analysis": jobs.run_analysis,
+            "revise_narrative": jobs.revise_narrative,
+        }
+    )
     built = await build_services(settings, queue=queue)
     queue.context["services"] = built
     await built.redis.flushdb()
     yield built
     await built.close()
+
+
+@pytest.fixture
+def llm(services: Services) -> ScriptedProvider:
+    provider = ScriptedProvider()
+    services.llm = provider
+    return provider
 
 
 @pytest.fixture

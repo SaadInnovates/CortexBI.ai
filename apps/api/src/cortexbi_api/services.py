@@ -13,7 +13,10 @@ from typing import Any, Protocol
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from cortexbi_core.agents.llm import LLMProvider
+
 from .db import make_engine, make_sessionmaker
+from .sandboxes import SandboxCache
 from .settings import Settings
 from .storage import Storage, make_storage
 
@@ -31,8 +34,11 @@ class Services:
     redis: Redis
     storage: Storage
     queue: JobQueue
+    llm: LLMProvider | None = None
+    sandboxes: SandboxCache = field(default_factory=SandboxCache)
 
     async def close(self) -> None:
+        self.sandboxes.close()
         await self.queue.close()
         await self.redis.aclose()
         await self.engine.dispose()
@@ -77,7 +83,26 @@ class InlineQueue:
             await self.handlers[function](self.context, **kwargs)
 
 
-async def build_services(settings: Settings, *, queue: JobQueue | None = None) -> Services:
+def make_llm(settings: Settings) -> LLMProvider | None:
+    if settings.llm_provider == "groq":
+        from cortexbi_core.agents.groq_provider import DEFAULT_MODEL, GroqProvider  # noqa: PLC0415
+
+        return GroqProvider(settings.llm_model or DEFAULT_MODEL)
+    if settings.llm_provider == "anthropic":
+        from cortexbi_core.agents.claude import DEFAULT_MODEL as CLAUDE_MODEL  # noqa: PLC0415
+        from cortexbi_core.agents.claude import ClaudeProvider  # noqa: PLC0415 - only when enabled
+
+        return ClaudeProvider(settings.llm_model or CLAUDE_MODEL)
+    if settings.llm_provider == "fake":
+        from cortexbi_core.agents.fake import ScriptedProvider  # noqa: PLC0415
+
+        return ScriptedProvider()
+    return None
+
+
+async def build_services(
+    settings: Settings, *, queue: JobQueue | None = None, llm: LLMProvider | None = None
+) -> Services:
     engine = make_engine(settings.database_url)
     storage = make_storage(settings)
     await storage.ensure_ready()
@@ -88,4 +113,5 @@ async def build_services(settings: Settings, *, queue: JobQueue | None = None) -
         redis=Redis.from_url(settings.redis_url, decode_responses=True),
         storage=storage,
         queue=queue or ArqQueue(settings),
+        llm=llm if llm is not None else make_llm(settings),
     )

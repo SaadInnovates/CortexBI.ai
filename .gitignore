@@ -39,3 +39,6 @@ Thumbs.db
 
 # Local object storage backend (STORAGE_BACKEND=local)
 .storage/
+
+# Eval run reports
+evals/results/

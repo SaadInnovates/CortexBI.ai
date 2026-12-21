@@ -117,6 +117,9 @@ async def test_run_lifecycle_with_events_and_sse_replay(
     assert run["status"] == "succeeded", run["error"]
     assert run["result"]["facts"]
     assert run["result"]["kpis"]
+    # No LLM configured: a template narrative, still fully cited.
+    assert run["result"]["narrative"]["source"] == "template"
+    assert run["llm_usage"]["calls"] == 0
 
     # Replay over the real SSE route returns the whole timeline, ending with "completed".
     response = await client.get(f"/api/v1/workspaces/{ws}/runs/{run_id}/events")
@@ -126,7 +129,7 @@ async def test_run_lifecycle_with_events_and_sse_replay(
     assert types[0] == "started"
     assert types[-1] == "completed"
     stages = [e["data"]["stage"] for e in events if e["type"] == "progress"]
-    assert stages == ["profile", "kpis", "timeseries", "anomalies", "drivers"]
+    assert stages == ["profile", "kpis", "timeseries", "anomalies", "drivers", "narrative"]
     assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
 
     # Last-Event-ID resumes after the given sequence number.

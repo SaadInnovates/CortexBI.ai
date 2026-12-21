@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import RunEvent
 
-TERMINAL_EVENTS = frozenset({"completed", "failed"})
+# The stream closes on these; "review_required" pauses the run until a reviewer acts.
+TERMINAL_EVENTS = frozenset({"completed", "failed", "review_required"})
 
 
 def channel(run_id: uuid.UUID) -> str:
