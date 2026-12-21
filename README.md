@@ -1,3 +1,7 @@
+> **v2 rewrite in progress (branch `v2`).** CortexBI is being rebuilt as a multi-tenant AI analytics platform: FastAPI + Postgres + DuckDB + Arq workers, a Next.js frontend, and a tool-calling agent layer (Claude by default). The original Streamlit app lives in [`legacy/`](legacy/) and still runs (`uv run streamlit run legacy/app.py`) until v2 reaches parity.
+>
+> Dev quickstart: `make install && make check`, plus `make up` for Postgres, Redis and MinIO.
+
 # CortexBI
 
 CortexBI is an autonomous business intelligence application built with LangGraph, Streamlit, and Python. It ingests structured business data from CSV files, MongoDB collections, and JSON APIs, then produces decision-ready analytics, anomaly investigations, executive summaries, recommendations, and exportable reports.

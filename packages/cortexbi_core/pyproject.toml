@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cortexbi-core"
+version = "0.2.0"
+description = "CortexBI domain core: analytics, connectors and agents (framework-free)."
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.1",
+    "pandas>=2.2.3",
+    "pydantic>=2.9",
+    "scikit-learn>=1.6.1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cortexbi_core"]

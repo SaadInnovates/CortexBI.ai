@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, v2]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install 3.11
+      - run: uv sync --locked
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Typecheck
+        run: uv run mypy packages
+      - name: Tests (core + characterization)
+        run: uv run pytest packages tests --cov --cov-report=xml
+      - name: Legacy regression tests
+        run: uv run pytest legacy/tests
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage.xml
+  # Jobs for integration (Postgres/Redis service containers), web build and
+  # docker build are added as apps/api and apps/web land (Phases 2 and 4).
