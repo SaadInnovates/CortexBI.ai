@@ -17,14 +17,14 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-      - run: uv python install 3.11
+      - run: uv python install
       - run: uv sync --locked
       - name: Lint
         run: |
           uv run ruff check .
           uv run ruff format --check .
       - name: Typecheck
-        run: uv run mypy packages
+        run: uv run mypy packages tests
       - name: Tests (core + characterization)
         run: uv run pytest packages tests --cov --cov-report=xml
       - name: Legacy regression tests

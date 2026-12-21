@@ -16,12 +16,13 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "pandas-stubs>=2.2",
+    "scipy-stubs>=1.14",
     "pre-commit>=4.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["packages/cortexbi_core/tests", "tests", "legacy/tests"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
     "characterization: snapshot tests pinning legacy analytics behaviour",
 ]
@@ -38,6 +39,9 @@ ignore = ["PLR0913", "PLR2004"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "PLR2004"]
 "tests/**" = ["S101", "PLR2004"]
+# Identifiers go through quote_ident, grains/aggregations are enum-validated and
+# values are bound parameters; see the module docstring.
+"packages/cortexbi_core/src/cortexbi_core/analytics/engine.py" = ["S608"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -47,7 +51,7 @@ plugins = ["pydantic.mypy"]
 exclude = ["^legacy/"]
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*", "abia.*"]
+module = ["sklearn.*", "abia.*", "statsmodels.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

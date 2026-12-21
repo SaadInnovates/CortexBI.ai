@@ -19,7 +19,7 @@ format:
 	uv run ruff format .
 
 typecheck:
-	uv run mypy packages
+	uv run mypy packages tests
 
 test:               ## Core + characterization tests with coverage
 	uv run pytest packages tests --cov --cov-report=term-missing
