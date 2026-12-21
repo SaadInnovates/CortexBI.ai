@@ -7,7 +7,7 @@ and is registered as a :class:`Fact`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 import pandas as pd
@@ -53,10 +53,18 @@ class AnalysisOptions:
     targets: Mapping[str, float] | None = None
     sensitivity: Sensitivity = "medium"
     semantic_model: SemanticModel | None = None
+    # Called with (stage, message) as the pipeline advances; used for live progress.
+    progress: Callable[[str, str], None] | None = None
 
 
 def analyze(raw: pd.DataFrame, options: AnalysisOptions | None = None) -> AnalysisResult:
     options = options or AnalysisOptions()
+
+    def step(stage: str, message: str) -> None:
+        if options.progress is not None:
+            options.progress(stage, message)
+
+    step("profile", "Profiling and cleaning the data")
     frame, profile = prepare(raw)
     model = options.semantic_model or infer_semantic_model(frame, profile)
     warnings: list[str] = list(profile.issues)
@@ -65,6 +73,7 @@ def analyze(raw: pd.DataFrame, options: AnalysisOptions | None = None) -> Analys
         return AnalysisResult(semantic_model=model, profile=profile, warnings=tuple(warnings))
 
     engine = AnalyticsEngine.from_frame(frame)
+    step("kpis", "Computing KPIs and unit economics")
     kpis = headline_kpis(frame, model) + unit_economics(frame, model)
 
     trends: list[TrendResult] = []
@@ -72,6 +81,7 @@ def analyze(raw: pd.DataFrame, options: AnalysisOptions | None = None) -> Analys
     forecasts: list[ForecastResult] = []
     period_anomalies: tuple[PeriodAnomaly, ...] = ()
     if model.time_column and (bounds := engine.date_bounds(model.time_column)):
+        step("timeseries", "Analysing trends and forecasting")
         gap = native_gap_days(engine.distinct_dates(model.time_column))
         grain = choose_grain(*bounds, gap)
         for spec in model.metrics[:MAX_TIME_METRICS]:
@@ -95,10 +105,12 @@ def analyze(raw: pd.DataFrame, options: AnalysisOptions | None = None) -> Analys
     else:
         warnings.append("No usable date column: trends, comparisons and forecasts were skipped.")
 
+    step("anomalies", "Detecting anomalies")
     anomalies = detect_row_anomalies(frame, model, options.sensitivity)
     if period_anomalies:
         anomalies = anomalies.model_copy(update={"periods": period_anomalies})
 
+    step("drivers", "Explaining changes, drivers and customer segments")
     explanations: tuple[ChangeExplanation, ...] = ()
     primary = model.primary_metric
     primary_comparison = next((c for c in comparisons if primary and c.metric == primary.column), None)

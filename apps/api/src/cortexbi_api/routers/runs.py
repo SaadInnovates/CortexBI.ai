@@ -1,0 +1,151 @@
+"""Analysis runs: create (queued job), list, detail, and live progress over SSE."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Header, Request, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+
+from .. import audit
+from ..db import set_tenant
+from ..deps import EditorCtx, ServicesDep, ViewerCtx, WorkspaceContext, client_ip
+from ..errors import Conflict, NotFound
+from ..events import TERMINAL_EVENTS, channel, serialize
+from ..models import AnalysisRun, DatasetStatus, RunEvent
+from ..schemas import RunDetail, RunIn, RunOut
+from ..services import Services
+from .datasets import _get_dataset, latest_version
+
+router = APIRouter(prefix="/workspaces/{workspace_id}/runs", tags=["runs"])
+HEARTBEAT_SECONDS = 15.0
+
+
+async def _get_run(ctx: WorkspaceContext, run_id: uuid.UUID) -> AnalysisRun:
+    run = await ctx.session.scalar(
+        select(AnalysisRun).where(AnalysisRun.id == run_id, AnalysisRun.workspace_id == ctx.workspace_id)
+    )
+    if run is None:
+        raise NotFound("Run not found")
+    return run
+
+
+@router.post("", status_code=status.HTTP_202_ACCEPTED)
+async def create_run(body: RunIn, request: Request, ctx: EditorCtx, services: ServicesDep) -> RunOut:
+    await _get_dataset(ctx, body.dataset_id)
+    version = await latest_version(ctx, body.dataset_id)
+    if version is None or version.status != DatasetStatus.READY:
+        raise Conflict("The dataset is not ready for analysis yet")
+    run = AnalysisRun(
+        workspace_id=ctx.workspace_id,
+        dataset_id=body.dataset_id,
+        dataset_version_id=version.id,
+        params=body.model_dump(mode="json", exclude={"dataset_id"}),
+        created_by=ctx.user.id,
+    )
+    ctx.session.add(run)
+    audit.record(
+        ctx.session,
+        "run.created",
+        actor_id=ctx.user.id,
+        workspace_id=ctx.workspace_id,
+        target_type="dataset",
+        target_id=body.dataset_id,
+        ip=client_ip(request),
+    )
+    await ctx.session.commit()
+    await services.queue.enqueue("run_analysis", workspace_id=str(ctx.workspace_id), run_id=str(run.id))
+    return RunOut.model_validate(run)
+
+
+@router.get("")
+async def list_runs(ctx: ViewerCtx, dataset_id: uuid.UUID | None = None, limit: int = 50) -> list[RunOut]:
+    query = select(AnalysisRun).where(AnalysisRun.workspace_id == ctx.workspace_id)
+    if dataset_id is not None:
+        query = query.where(AnalysisRun.dataset_id == dataset_id)
+    rows = await ctx.session.scalars(
+        query.order_by(AnalysisRun.created_at.desc()).limit(min(max(limit, 1), 200))
+    )
+    return [RunOut.model_validate(r) for r in rows]
+
+
+@router.get("/{run_id}")
+async def get_run(run_id: uuid.UUID, ctx: ViewerCtx) -> RunDetail:
+    return RunDetail.model_validate(await _get_run(ctx, run_id))
+
+
+def _sse(event: dict[str, Any]) -> str:
+    return f"id: {event['seq']}\nevent: {event['type']}\ndata: {json.dumps(event)}\n\n"
+
+
+async def stream_events(
+    services: Services, workspace_id: uuid.UUID, run_id: uuid.UUID, after: int, request: Request | None = None
+) -> AsyncIterator[str]:
+    """Replay persisted events after ``after``, then follow live ones until a terminal event.
+
+    Subscribe *before* replaying, then drop live events already replayed:
+    otherwise an event published between the replay query and the subscribe
+    call would be lost.
+    """
+    pubsub = services.redis.pubsub()
+    await pubsub.subscribe(channel(run_id))
+    try:
+        async with services.sessions() as session:
+            await set_tenant(session, workspace_id)
+            replay = (
+                await session.scalars(
+                    select(RunEvent)
+                    .where(RunEvent.run_id == run_id, RunEvent.seq > after)
+                    .order_by(RunEvent.seq)
+                )
+            ).all()
+        last = after
+        for event in replay:
+            payload = serialize(event)
+            last = payload["seq"]
+            yield _sse(payload)
+            if payload["type"] in TERMINAL_EVENTS:
+                return
+
+        idle = 0.0
+        while True:
+            if request is not None and await request.is_disconnected():
+                return
+            message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+            if message is None:
+                idle += 1.0
+                if idle >= HEARTBEAT_SECONDS:
+                    idle = 0.0
+                    yield ": keep-alive\n\n"  # comment line; keeps proxies from closing the stream
+                continue
+            idle = 0.0
+            payload = json.loads(message["data"])
+            if payload["seq"] <= last:
+                continue
+            last = payload["seq"]
+            yield _sse(payload)
+            if payload["type"] in TERMINAL_EVENTS:
+                return
+    finally:
+        await pubsub.unsubscribe(channel(run_id))
+        await pubsub.aclose()  # type: ignore[no-untyped-call]  # redis-py leaves it unannotated
+
+
+@router.get("/{run_id}/events", response_class=StreamingResponse)
+async def run_events(
+    run_id: uuid.UUID,
+    request: Request,
+    ctx: ViewerCtx,
+    services: ServicesDep,
+    last_event_id: Annotated[int | None, Header(alias="Last-Event-ID")] = None,
+) -> StreamingResponse:
+    await _get_run(ctx, run_id)  # authorise before the stream starts
+    return StreamingResponse(
+        stream_events(services, ctx.workspace_id, run_id, last_event_id or 0, request),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

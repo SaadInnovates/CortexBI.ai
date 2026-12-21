@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "cortexbi-dev",
+      "credentials": [{ "accessKey": "cortexbi", "secretKey": "cortexbi-dev-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-.PHONY: install up down lint format typecheck test test-legacy snapshots check
+.PHONY: install up down lint format typecheck test test-legacy snapshots check migrate api worker
 
 install:            ## Install Python workspace + git hooks
 	uv sync
@@ -19,10 +19,19 @@ format:
 	uv run ruff format .
 
 typecheck:
-	uv run mypy packages tests
+	uv run mypy packages apps/api/src tests
 
-test:               ## Core + characterization tests with coverage
-	uv run pytest packages tests --cov --cov-report=term-missing
+test:               ## Core, characterization and API tests (API needs `make up`)
+	uv run pytest packages tests apps/api/tests --cov --cov-report=term-missing
+
+migrate:            ## Apply database migrations (as the schema owner)
+	cd apps/api && uv run alembic upgrade head
+
+api:                ## Run the API with reload
+	uv run uvicorn cortexbi_api.main:app --reload --port 8000
+
+worker:             ## Run the background worker (Linux/macOS; arq needs POSIX signals)
+	uv run arq cortexbi_api.jobs.WorkerSettings
 
 test-legacy:
 	uv run pytest legacy/tests

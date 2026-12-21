@@ -1,18 +1,22 @@
 # CortexBI v2 — uv workspace root (virtual: no installable project here).
 [tool.uv.workspace]
-members = ["packages/*", "legacy"]
+members = ["packages/*", "apps/api", "legacy"]
 
 [tool.uv.sources]
 cortexbi-core = { workspace = true }
+cortexbi-api = { workspace = true }
 abia = { workspace = true }
 
 [dependency-groups]
 dev = [
     "cortexbi-core",
+    "cortexbi-api",
     "abia",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "hypothesis>=6.120",
+    "pytest-asyncio>=0.25",
+    "asgi-lifespan>=2.1",
     "ruff>=0.8",
     "mypy>=1.13",
     "pandas-stubs>=2.2",
@@ -21,10 +25,14 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/cortexbi_core/tests", "tests", "legacy/tests"]
+testpaths = ["packages/cortexbi_core/tests", "apps/api/tests", "tests", "legacy/tests"]
 addopts = "-ra --strict-markers --import-mode=importlib"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
 markers = [
     "characterization: snapshot tests pinning legacy analytics behaviour",
+    "integration: needs Postgres, Redis and MinIO (make up)",
 ]
 
 [tool.ruff]
@@ -42,6 +50,8 @@ ignore = ["PLR0913", "PLR2004"]
 # Identifiers go through quote_ident, grains/aggregations are enum-validated and
 # values are bound parameters; see the module docstring.
 "packages/cortexbi_core/src/cortexbi_core/analytics/engine.py" = ["S608"]
+# Exceptions are named after HTTP statuses (NotFound, Conflict), not "...Error".
+"apps/api/src/cortexbi_api/errors.py" = ["N818"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -51,12 +61,12 @@ plugins = ["pydantic.mypy"]
 exclude = ["^legacy/"]
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*", "abia.*", "statsmodels.*"]
+module = ["sklearn.*", "abia.*", "statsmodels.*", "boto3.*", "botocore.*", "arq.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
-source = ["cortexbi_core"]
+source = ["cortexbi_core", "cortexbi_api"]
 branch = true
 
 [tool.ruff.lint.isort]
-known-first-party = ["cortexbi_core", "abia"]
+known-first-party = ["cortexbi_core", "cortexbi_api", "abia"]

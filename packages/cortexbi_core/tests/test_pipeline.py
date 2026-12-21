@@ -83,3 +83,9 @@ class TestAnalyze:
         result = analyze(pd.DataFrame())
         assert not result.profile.is_valid
         assert result.facts == ()
+
+    def test_reports_progress_stages_in_order(self) -> None:
+        stages: list[str] = []
+        options = AnalysisOptions(progress=lambda stage, _msg: stages.append(stage))
+        analyze(retail_sales(rows=500).frame, options)
+        assert stages == ["profile", "kpis", "timeseries", "anomalies", "drivers"]

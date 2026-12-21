@@ -24,7 +24,7 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: Typecheck
-        run: uv run mypy packages tests
+        run: uv run mypy packages apps/api/src tests
       - name: Tests (core + characterization)
         run: uv run pytest packages tests --cov --cov-report=xml
       - name: Legacy regression tests
@@ -34,5 +34,39 @@ jobs:
         with:
           name: coverage
           path: coverage.xml
-  # Jobs for integration (Postgres/Redis service containers), web build and
-  # docker build are added as apps/api and apps/web land (Phases 2 and 4).
+
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cortexbi
+          POSTGRES_PASSWORD: cortexbi
+          POSTGRES_DB: cortexbi
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U cortexbi" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Start S3 (SeaweedFS, same config as infra/docker-compose.yml)
+        run: >-
+          docker run -d --name s3 -p 8333:8333
+          -v "$PWD/infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro"
+          chrislusf/seaweedfs:latest server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+      - run: uv python install
+      - run: uv sync --locked
+      - name: Create app role and test database (same as infra/postgres/init.sql)
+        env:
+          PGPASSWORD: cortexbi
+        run: psql -h localhost -p 5433 -U cortexbi -d cortexbi -v ON_ERROR_STOP=1 -f infra/postgres/init.sql
+      - name: API tests (Postgres RLS, Redis, Arq worker, S3)
+        run: uv run pytest apps/api/tests --cov --cov-report=xml:coverage-api.xml
+  # Web build and docker build jobs land with apps/web (Phase 4).

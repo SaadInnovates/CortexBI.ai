@@ -1,4 +1,4 @@
-# Local backing services for CortexBI v2.
+# Local backing services for CortexBI v2: Postgres, Redis, S3-compatible storage.
 # App services (api, worker, web) are added in Phase 2 / Phase 4.
 name: cortexbi
 
@@ -9,8 +9,10 @@ services:
       POSTGRES_USER: cortexbi
       POSTGRES_PASSWORD: cortexbi
       POSTGRES_DB: cortexbi
-    ports: ["5432:5432"]
-    volumes: [postgres-data:/var/lib/postgresql/data]
+    ports: ["${CORTEXBI_PG_PORT:-5433}:5432"]  # 5433: avoids clashing with other local Postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cortexbi -d cortexbi"]
       interval: 5s
@@ -26,19 +28,15 @@ services:
       timeout: 3s
       retries: 20
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: cortexbi
-      MINIO_ROOT_PASSWORD: cortexbi-dev-secret
-    ports: ["9000:9000", "9001:9001"]
-    volumes: [minio-data:/data]
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
+  # S3-compatible object storage for local dev (prod: Cloudflare R2 / S3).
+  # MinIO no longer publishes community images, so dev uses SeaweedFS's S3 API.
+  s3:
+    image: chrislusf/seaweedfs:latest
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports: ["8333:8333"]
+    volumes:
+      - s3-data:/data
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
 
   # Sample external data source only (CortexBI's own data lives in Postgres).
   mongo:
@@ -49,5 +47,5 @@ services:
 
 volumes:
   postgres-data:
-  minio-data:
+  s3-data:
   mongo-data:
