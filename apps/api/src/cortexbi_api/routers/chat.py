@@ -19,8 +19,9 @@ from fastapi import APIRouter, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
-from cortexbi_core.agents.chat import ChatAgent, facts_from_result
+from cortexbi_core.agents.chat import Answerer, ChatAgent, facts_from_result
 from cortexbi_core.agents.llm import LLMProvider, Turn, turn_from_json, turn_to_json
+from cortexbi_core.agents.team import TeamAgent
 from cortexbi_core.analytics.models import SemanticModel
 
 from .. import audit
@@ -137,7 +138,8 @@ async def ask(
         .limit(1)
     )
     sandbox = await services.sandboxes.get(services.storage, version.id, version.parquet_key)
-    agent = ChatAgent(
+    agent_class = TeamAgent if services.settings.chat_mode == "team" else ChatAgent
+    agent: Answerer = agent_class(
         provider=services.llm,
         sandbox=sandbox,
         facts=facts_from_result(latest_run),
@@ -167,7 +169,7 @@ async def _answer_stream(
     llm: LLMProvider,
     workspace_id: uuid.UUID,
     conversation_id: uuid.UUID,
-    agent: ChatAgent,
+    agent: Answerer,
     history: list[Turn],
     question: str,
 ) -> AsyncIterator[str]:

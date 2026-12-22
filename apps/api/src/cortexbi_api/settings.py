@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     # llm_model empty means the provider's default model.
     llm_provider: Literal["groq", "anthropic", "fake", "none"] = "groq"
     llm_model: str | None = None
+    # "team": a lead agent delegating to a data analyst and a chart designer (multi-agent);
+    # "single": one agent with every tool (fewer model calls).
+    chat_mode: Literal["team", "single"] = "team"
     chat_rate_limit_per_minute: int = 20
     chat_max_exchanges: int = 40
 

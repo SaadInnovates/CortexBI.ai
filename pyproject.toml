@@ -5,12 +5,14 @@ members = ["packages/*", "apps/api", "legacy"]
 [tool.uv.sources]
 cortexbi-core = { workspace = true }
 cortexbi-api = { workspace = true }
+cortexbi-mcp = { workspace = true }
 abia = { workspace = true }
 
 [dependency-groups]
 dev = [
     "cortexbi-core",
     "cortexbi-api",
+    "cortexbi-mcp",
     "abia",
     "pytest>=8.3",
     "pytest-cov>=6.0",
@@ -25,7 +27,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/cortexbi_core/tests", "apps/api/tests", "tests", "legacy/tests"]
+testpaths = ["packages/cortexbi_core/tests", "packages/cortexbi_mcp/tests", "apps/api/tests", "tests", "legacy/tests"]
 addopts = "-ra --strict-markers --import-mode=importlib"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
@@ -71,4 +73,4 @@ source = ["cortexbi_core", "cortexbi_api"]
 branch = true
 
 [tool.ruff.lint.isort]
-known-first-party = ["cortexbi_core", "cortexbi_api", "abia"]
+known-first-party = ["cortexbi_core", "cortexbi_api", "cortexbi_mcp", "abia"]

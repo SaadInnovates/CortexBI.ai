@@ -24,11 +24,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..agents.chat import ChatAgent
+from ..agents.chat import Answerer, ChatAgent
 from ..agents.fake import Request, ScriptedProvider
 from ..agents.llm import LLMProvider, ToolCall, Usage
 from ..agents.narrative import write_narrative
 from ..agents.sql import Sandbox
+from ..agents.team import TeamAgent
 from ..analytics import analyze
 from ..analytics.profiling import prepare
 from ..analytics.semantics import infer_semantic_model
@@ -82,6 +83,7 @@ class Report:
     started_at: str
     cases: list[CaseResult] = field(default_factory=list)
     narratives: list[dict[str, Any]] = field(default_factory=list)
+    mode: str = "single"
 
     def summary(self) -> dict[str, Any]:
         by_kind: dict[str, list[bool]] = {}
@@ -161,7 +163,10 @@ async def run_evals(
     only: str | None = None,
     limit: int | None = None,
     narratives: bool = True,
+    mode: str = "single",
 ) -> Report:
+    if provider_name == "oracle":
+        mode = "single"  # the oracle script follows the single agent's call order
     goldens = [g for g in GOLDEN if only is None or g.dataset == only or g.id.startswith(only)][:limit]
     data = _sandboxes({g.dataset for g in goldens})
     expected = {g.id: _expected(data[g.dataset][0], g) for g in goldens}
@@ -179,14 +184,15 @@ async def run_evals(
 
         provider = ClaudeProvider(model or CLAUDE_MODEL)
 
-    report = Report(provider.name, provider.model, datetime.now(UTC).isoformat(timespec="seconds"))
+    report = Report(provider.name, provider.model, datetime.now(UTC).isoformat(timespec="seconds"), mode=mode)
+    agent_class = TeamAgent if mode == "team" else ChatAgent
 
     async def ignore(_kind: str, _payload: dict[str, Any]) -> None:
         return None
 
     for golden in goldens:
         sandbox, (frame, profile) = data[golden.dataset]
-        agent = ChatAgent(
+        agent: Answerer = agent_class(
             provider, sandbox, semantic_model=infer_semantic_model(frame, profile), row_count=len(frame)
         )
         started = time.perf_counter()
@@ -235,6 +241,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--only", default=None, help="dataset name or question id prefix")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--no-narratives", action="store_true")
+    parser.add_argument("--mode", choices=["single", "team"], default="single", help="chat agent to evaluate")
     parser.add_argument("--out", type=Path, default=Path("evals/results"))
     args = parser.parse_args(argv)
 
@@ -245,11 +252,12 @@ def main(argv: Sequence[str] | None = None) -> None:
             only=args.only,
             limit=args.limit,
             narratives=not args.no_narratives,
+            mode=args.mode,
         )
     )
     summary = report.summary()
     print(json.dumps(summary, indent=2))
     args.out.mkdir(parents=True, exist_ok=True)
-    path = args.out / f"{report.provider}-{report.started_at.replace(':', '')}.json"
+    path = args.out / f"{report.provider}-{report.mode}-{report.started_at.replace(':', '')}.json"
     path.write_text(json.dumps({"summary": summary, **asdict(report)}, indent=2, default=str))
     print(f"report: {path}")

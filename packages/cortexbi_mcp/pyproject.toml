@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cortexbi-mcp"
+version = "0.1.0"
+description = "MCP server exposing CortexBI's shared, read-only analysis tools."
+requires-python = ">=3.11"
+dependencies = [
+    "cortexbi-core",
+    "mcp>=2.4.0",
+]
+
+[project.scripts]
+cortexbi-mcp = "cortexbi_mcp.server:main"
+
+[tool.uv.sources]
+cortexbi-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cortexbi_mcp"]

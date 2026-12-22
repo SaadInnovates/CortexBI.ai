@@ -283,3 +283,49 @@ async def test_default_groq_provider_without_key_degrades_gracefully(
     assert events[0][0] == "error"
     assert "GROQ_API_KEY" in events[0][1]["message"]
     assert events[-1][1]["stopped_early"] is True
+
+
+async def test_chat_team_mode_streams_delegation_and_stores_only_lead_turns(
+    client: httpx.AsyncClient,
+    queue: InlineQueue,
+    llm: ScriptedProvider,
+    services: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    register: Any,
+    first_workspace: Any,
+) -> None:
+    monkeypatch.setattr(services, "settings", services.settings.model_copy(update={"chat_mode": "team"}))
+    await register(client, "team@example.com")
+    ws = await first_workspace(client)
+    dataset_id = await _ready_dataset(client, queue, ws)
+    conversation = (
+        await client.post(f"/api/v1/workspaces/{ws}/conversations", json={"dataset_id": dataset_id})
+    ).json()
+    url = f"/api/v1/workspaces/{ws}/conversations/{conversation['id']}"
+
+    sql = "SELECT region, SUM(revenue) AS revenue FROM data GROUP BY 1 ORDER BY 2 DESC"
+    llm.script = [  # one delegation, so calls are sequential: lead, analyst, analyst, lead
+        [ToolCall("d1", "ask_data_analyst", {"task": "Rank regions by revenue"})],
+        [ToolCall("s1", "run_sql", {"sql": sql, "purpose": "rank"})],
+        "Regions ranked; see the table.",
+        "The top region leads on revenue.",
+    ]
+    events = _events((await client.post(f"{url}/messages", json={"question": "Top region?"})).text)
+    kinds = [k for k, _ in events]
+    assert kinds[:3] == ["agent", "sql", "result"]
+    assert events[0][1] == {"agent": "data_analyst", "status": "started", "task": "Rank regions by revenue"}
+    assert events[1][1]["agent"] == "data_analyst"
+    assert ("agent", {"agent": "data_analyst", "status": "finished"}) in events
+    assert kinds[-1] == "done"
+
+    assistant = (await client.get(url)).json()["messages"][1]
+    assert assistant["content"].strip() == "The top region leads on revenue."
+    assert assistant["artifacts"]["queries"][0]["sql"] == sql
+    assert assistant["usage"]["calls"] == 4  # lead and specialist calls are both metered
+    # Memory holds the lead's view only: question, delegation, report, answer (no specialist SQL turns).
+    llm.script = ["Still the same region."]
+    await client.post(f"{url}/messages", json={"question": "And now?"})
+    replayed = llm.requests[-1].turns
+    assert [t.role for t in replayed] == ["user", "assistant", "user", "assistant", "user"]
+    assert replayed[1].tool_calls[0].name == "ask_data_analyst"
+    assert replayed[2].tool_results[0].content == "Regions ranked; see the table."

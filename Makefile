@@ -1,4 +1,4 @@
-.PHONY: install up down lint format typecheck test test-legacy snapshots check migrate api worker evals evals-live
+.PHONY: install up down lint format typecheck test test-legacy snapshots check migrate api worker evals evals-live evals-team mcp
 
 install:            ## Install Python workspace + git hooks
 	uv sync
@@ -46,3 +46,9 @@ evals:              ## Validate the eval harness offline (free)
 
 evals-live:         ## Run the golden questions against Groq (uses API credits)
 	uv run python -m cortexbi_core.evals --provider groq
+
+evals-team:         ## Run the golden questions against Groq with the multi-agent team (uses API credits)
+	uv run python -m cortexbi_core.evals --provider groq --mode team
+
+mcp:                ## Serve the shared analysis tools over MCP (stdio) for a local file: make mcp DATA=sales.csv
+	uv run cortexbi-mcp --data $(DATA) --analyze

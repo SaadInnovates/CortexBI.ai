@@ -85,6 +85,7 @@ def settings(tmp_path: Path) -> Settings:
             "local_storage_path": str(tmp_path / "storage"),
             "auth_rate_limit_per_minute": 1000,
             "llm_provider": "none",  # AI tests install a ScriptedProvider via the `llm` fixture
+            "chat_mode": "single",  # chat tests script one agent; test_ai covers team mode explicitly
         }
     )
 
