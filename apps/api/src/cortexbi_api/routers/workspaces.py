@@ -24,6 +24,7 @@ def _out(workspace: Workspace, role: Role) -> WorkspaceOut:
         slug=workspace.slug,
         role=role,
         review_policy=ReviewPolicy(workspace.review_policy or ReviewPolicy.AUTO),
+        ai_monthly_budget_usd=workspace.ai_monthly_budget_usd,
         created_at=workspace.created_at,
     )
 
@@ -72,6 +73,9 @@ async def update_workspace(body: WorkspaceUpdate, request: Request, ctx: AdminCt
         workspace.name = changes["name"]
     if "review_policy" in changes:
         workspace.review_policy = ReviewPolicy(changes["review_policy"])
+    if "ai_monthly_budget_usd" in body.model_fields_set:  # null clears the limit
+        workspace.ai_monthly_budget_usd = body.ai_monthly_budget_usd
+        changes["ai_monthly_budget_usd"] = body.ai_monthly_budget_usd
     audit.record(
         ctx.session,
         "workspace.updated",

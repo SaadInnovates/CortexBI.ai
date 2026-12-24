@@ -19,6 +19,7 @@ from .llm import LLMProvider, Turn, Usage
 from .loop import run_tool_loop
 from .sql import Sandbox
 from .toolkit import SPECS, Artifacts, EventSink, Toolkit, ToolRunner, schema_prompt, specs
+from .trace import Trace
 
 MAX_STEPS = 8
 TOOLS = specs(SPECS)
@@ -52,6 +53,7 @@ class ChatOutcome:
     artifacts: Artifacts
     usage: Usage
     stopped_early: bool = False
+    trace: tuple[dict[str, Any], ...] = ()  # one entry per model call (see .trace)
 
 
 class Answerer(Protocol):
@@ -71,12 +73,13 @@ class ChatAgent:
     async def answer(self, history: Sequence[Turn], question: str, emit: EventSink) -> ChatOutcome:
         toolkit = Toolkit(self.sandbox, self.facts, self.semantic_model, self.row_count)
         runner = ToolRunner(toolkit, frozenset(SPECS), emit)
+        trace = Trace()
 
         async def on_text(delta: str) -> None:
             await emit("text", {"delta": delta})
 
         outcome = await run_tool_loop(
-            self.provider,
+            trace.wrap(self.provider, "assistant"),
             system=f"{SYSTEM_PROMPT}\n\n{toolkit.schema_prompt()}",
             history=history,
             message=question,
@@ -87,11 +90,17 @@ class ChatAgent:
         )
         if outcome.error is not None:
             await emit("error", {"message": outcome.error})
-            return ChatOutcome(outcome.error, outcome.new_turns, runner.artifacts, outcome.usage, True)
+            return ChatOutcome(
+                outcome.error, outcome.new_turns, runner.artifacts, outcome.usage, True, trace.as_tuple()
+            )
         if outcome.stopped_early:
             await emit("text", {"delta": STOPPED_NOTE})
-            return ChatOutcome(STOPPED_NOTE, outcome.new_turns, runner.artifacts, outcome.usage, True)
-        return ChatOutcome(outcome.text, outcome.new_turns, runner.artifacts, outcome.usage)
+            return ChatOutcome(
+                STOPPED_NOTE, outcome.new_turns, runner.artifacts, outcome.usage, True, trace.as_tuple()
+            )
+        return ChatOutcome(
+            outcome.text, outcome.new_turns, runner.artifacts, outcome.usage, trace=trace.as_tuple()
+        )
 
 
 def facts_from_result(result: Mapping[str, Any] | None) -> list[Fact]:

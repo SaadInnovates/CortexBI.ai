@@ -74,6 +74,7 @@ PRICES: dict[str, Price] = {
     # Groq list prices; cached prompt tokens are billed at the input rate here (a conservative bound).
     "openai/gpt-oss-120b": Price(0.33, 0.71, 0.33, 0.0),
     "openai/gpt-oss-20b": Price(0.17, 0.36, 0.17, 0.0),
+    "qwen/qwen3.8-27b": Price(0.80, 4.00, 0.80, 0.0),
 }
 
 

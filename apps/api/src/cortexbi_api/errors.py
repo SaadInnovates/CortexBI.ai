@@ -58,6 +58,12 @@ class ServiceUnavailable(AppError):
     status, code, title = 503, "service_unavailable", "Service unavailable"
 
 
+class BudgetExceeded(AppError):
+    status = 402
+    code = "ai_budget_exceeded"
+    title = "AI budget reached"
+
+
 class RateLimited(AppError):
     status, code, title = 429, "rate_limited", "Too many requests"
 

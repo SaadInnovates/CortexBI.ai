@@ -238,8 +238,12 @@ async def test_missing_key_and_api_errors_degrade_to_llm_error(monkeypatch: pyte
 
     request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
     limited = groq.RateLimitError("slow", response=httpx.Response(429, request=request), body=None)
-    with pytest.raises(LLMError, match="rate limit"):
-        await GroqProvider(client=_StubGroq(limited)).complete(  # type: ignore[arg-type]
+
+    async def no_wait(seconds: float) -> None:
+        return None
+
+    with pytest.raises(LLMError, match="rate limit"):  # still limited after every retry
+        await GroqProvider(client=_StubGroq(limited, limited, limited), sleep=no_wait).complete(  # type: ignore[arg-type]
             system="s", turns=[Turn(role="user", text="q")]
         )
     bad = groq.BadRequestError(
@@ -251,3 +255,67 @@ async def test_missing_key_and_api_errors_degrade_to_llm_error(monkeypatch: pyte
         await GroqProvider(client=_StubGroq(bad)).complete(  # type: ignore[arg-type]
             system="s", turns=[Turn(role="user", text="q")], tools=TOOLS
         )
+
+    too_large = groq.APIStatusError(
+        "too large",
+        response=httpx.Response(413, request=request),
+        body={
+            "error": {
+                "message": "Request too large in organization org_secret123 (TPM)",
+                "code": "rate_limit_exceeded",
+            }
+        },
+    )
+    with pytest.raises(LLMError, match="new conversation") as caught:
+        await GroqProvider(client=_StubGroq(too_large)).complete(  # type: ignore[arg-type]
+            system="s", turns=[Turn(role="user", text="q")]
+        )
+    assert "org_secret123" not in str(caught.value)  # account details never reach the user
+
+
+def _rate_limited(retry_after: str) -> groq.RateLimitError:
+    request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    response = httpx.Response(429, request=request, headers={"retry-after": retry_after})
+    return groq.RateLimitError("slow down", response=response, body=None)
+
+
+async def test_short_rate_limit_is_waited_out_then_retried() -> None:
+    sleeps: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    ok = [_chunk({"role": "assistant", "content": "done"}), _chunk({}, "stop", USAGE)]
+    stub = _StubGroq(_rate_limited("1.5"), ok)
+    provider = GroqProvider(client=stub, sleep=sleep)  # type: ignore[arg-type]
+    response = await provider.complete(system="s", turns=[Turn(role="user", text="q")])
+    assert response.text == "done"
+    assert sleeps == [1.5]
+    assert len(stub.calls) == 2  # the same request, sent again after the wait
+
+
+async def test_long_rate_limit_fails_fast_instead_of_blocking() -> None:
+    sleeps: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    provider = GroqProvider(client=_StubGroq(_rate_limited("120")), sleep=sleep)  # type: ignore[arg-type]
+    with pytest.raises(LLMError, match="rate limit"):
+        await provider.complete(system="s", turns=[Turn(role="user", text="q")])
+    assert sleeps == []
+
+
+async def test_reply_reservation_is_capped_to_the_plans_per_minute_limit() -> None:
+    ok = [_chunk({"role": "assistant", "content": "done"}), _chunk({}, "stop", USAGE)]
+    stub = _StubGroq(ok, ok)
+    long_prompt = "x" * 9000  # ~3000 tokens at the conservative estimate
+
+    capped = GroqProvider(client=stub, tokens_per_minute=8000)  # type: ignore[arg-type]
+    await capped.complete(system=long_prompt, turns=[Turn(role="user", text="q")])
+    reserved = stub.calls[0]["max_completion_tokens"]
+    assert 4000 < reserved < 8000 - 3000  # prompt + reservation stays under the limit
+
+    uncapped = GroqProvider(client=stub)  # type: ignore[arg-type]
+    await uncapped.complete(system=long_prompt, turns=[Turn(role="user", text="q")])
+    assert stub.calls[1]["max_completion_tokens"] == 64_000

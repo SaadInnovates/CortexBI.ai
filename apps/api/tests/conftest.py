@@ -75,8 +75,10 @@ def migrated() -> None:
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    return Settings.model_validate(
-        {
+    # _env_file=None: tests never read a developer's .env (it may hold real API keys).
+    return Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        **{
             "CORTEXBI_ENV": "test",
             "database_url": APP_URL,
             "migration_database_url": OWNER_URL,
@@ -86,7 +88,7 @@ def settings(tmp_path: Path) -> Settings:
             "auth_rate_limit_per_minute": 1000,
             "llm_provider": "none",  # AI tests install a ScriptedProvider via the `llm` fixture
             "chat_mode": "single",  # chat tests script one agent; test_ai covers team mode explicitly
-        }
+        },
     )
 
 
@@ -102,6 +104,7 @@ async def services(migrated: None, settings: Settings) -> AsyncIterator[Services
             "ingest_dataset": jobs.ingest_dataset,
             "run_analysis": jobs.run_analysis,
             "revise_narrative": jobs.revise_narrative,
+            "deliver_alerts": jobs.deliver_alerts,
         }
     )
     built = await build_services(settings, queue=queue)

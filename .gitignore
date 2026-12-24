@@ -42,3 +42,6 @@ Thumbs.db
 
 # Eval run reports
 evals/results/
+
+# Generated video and frames (large binaries)
+media/

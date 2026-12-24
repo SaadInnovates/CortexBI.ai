@@ -1,0 +1,534 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  api,
+  apiFetch,
+  problemMessage,
+  unwrap,
+  type ChannelIn,
+  type ChannelUpdate,
+  type DatasetDetail,
+  type Schemas,
+} from "./api/client";
+
+const ws = (workspaceId: string) => ({ path: { workspace_id: workspaceId } });
+
+export const keys = {
+  me: ["me"] as const,
+  workspaces: ["workspaces"] as const,
+  datasets: (w: string) => ["datasets", w] as const,
+  dataset: (w: string, d: string) => ["dataset", w, d] as const,
+  preview: (w: string, d: string, v: string | undefined) => ["preview", w, d, v] as const,
+  runs: (w: string, d?: string) => ["runs", w, d ?? "all"] as const,
+  run: (w: string, r: string) => ["run", w, r] as const,
+  conversations: (w: string) => ["conversations", w] as const,
+  conversation: (w: string, c: string) => ["conversation", w, c] as const,
+  usage: (w: string, days: number) => ["usage", w, days] as const,
+  dashboards: (w: string) => ["dashboards", w] as const,
+  dashboard: (w: string, d: string) => ["dashboard", w, d] as const,
+  alerts: (w: string, unread: boolean) => ["alerts", w, unread] as const,
+  unread: (w: string) => ["alerts-unread", w] as const,
+  schedule: (w: string, d: string) => ["schedule", w, d] as const,
+  channels: (w: string) => ["channels", w] as const,
+};
+
+export function useMe() {
+  return useQuery({ queryKey: keys.me, queryFn: async () => unwrap(await api.GET("/api/v1/auth/me")) });
+}
+
+export function useWorkspaces() {
+  return useQuery({
+    queryKey: keys.workspaces,
+    queryFn: async () => unwrap(await api.GET("/api/v1/workspaces")),
+  });
+}
+
+export function useWorkspace(workspaceId: string) {
+  const { data, ...rest } = useWorkspaces();
+  return { data: data?.find((w) => w.id === workspaceId), ...rest };
+}
+
+export function useDatasets(workspaceId: string) {
+  return useQuery({
+    queryKey: keys.datasets(workspaceId),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/datasets", { params: ws(workspaceId) })),
+    // Keep polling while any upload is still being processed.
+    refetchInterval: (query) =>
+      query.state.data?.some((d) => d.latest_version?.status === "ingesting" || d.latest_version?.status === "pending")
+        ? 2000
+        : false,
+  });
+}
+
+const settled = (d: DatasetDetail | undefined) =>
+  d?.latest_version?.status === "ready" || d?.latest_version?.status === "failed";
+
+export function useDataset(workspaceId: string, datasetId: string) {
+  return useQuery({
+    queryKey: keys.dataset(workspaceId, datasetId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}", {
+          params: { path: { workspace_id: workspaceId, dataset_id: datasetId } },
+        }),
+      ),
+    refetchInterval: (query) => (settled(query.state.data) ? false : 2000),
+  });
+}
+
+export function usePreview(workspaceId: string, datasetId: string, versionId: string | undefined) {
+  return useQuery({
+    queryKey: keys.preview(workspaceId, datasetId, versionId),
+    enabled: Boolean(versionId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/preview", {
+          params: { path: { workspace_id: workspaceId, dataset_id: datasetId } },
+        }),
+      ),
+  });
+}
+
+export function useRuns(workspaceId: string, datasetId?: string) {
+  return useQuery({
+    queryKey: keys.runs(workspaceId, datasetId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/runs", {
+          params: { path: { workspace_id: workspaceId }, query: datasetId ? { dataset_id: datasetId } : {} },
+        }),
+      ),
+  });
+}
+
+export function useRun(workspaceId: string, runId: string) {
+  return useQuery({
+    queryKey: keys.run(workspaceId, runId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/runs/{run_id}", {
+          params: { path: { workspace_id: workspaceId, run_id: runId } },
+        }),
+      ),
+  });
+}
+
+export function useConversations(workspaceId: string) {
+  return useQuery({
+    queryKey: keys.conversations(workspaceId),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/conversations", { params: ws(workspaceId) })),
+  });
+}
+
+export function useConversation(workspaceId: string, conversationId: string) {
+  return useQuery({
+    queryKey: keys.conversation(workspaceId, conversationId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/conversations/{conversation_id}", {
+          params: { path: { workspace_id: workspaceId, conversation_id: conversationId } },
+        }),
+      ),
+  });
+}
+
+export function useUploadDataset(workspaceId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ file, name }: { file: File; name?: string }) => {
+      const form = new FormData();
+      form.set("file", file);
+      if (name) form.set("name", name);
+      const response = await apiFetch(`/api/v1/workspaces/${workspaceId}/datasets`, { method: "POST", body: form });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(problemMessage(body, "The upload failed. Try again."));
+      return body as DatasetDetail;
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.datasets(workspaceId) }),
+  });
+}
+
+export function useStartRun(workspaceId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (datasetId: string) =>
+      unwrap(
+        await api.POST("/api/v1/workspaces/{workspace_id}/runs", {
+          params: ws(workspaceId),
+          body: { dataset_id: datasetId, sensitivity: "medium" },
+        }),
+      ),
+    onSuccess: (run) => client.invalidateQueries({ queryKey: keys.runs(workspaceId, run.dataset_id) }),
+  });
+}
+
+export function useReview(workspaceId: string, runId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { decision: "approve" | "request_changes"; feedback?: string }) =>
+      unwrap(
+        await api.POST("/api/v1/workspaces/{workspace_id}/runs/{run_id}/review", {
+          params: { path: { workspace_id: workspaceId, run_id: runId } },
+          body,
+        }),
+      ),
+    onSuccess: (run) => client.setQueryData(keys.run(workspaceId, runId), run),
+  });
+}
+
+export function useStartConversation(workspaceId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (datasetId: string) =>
+      unwrap(
+        await api.POST("/api/v1/workspaces/{workspace_id}/conversations", {
+          params: ws(workspaceId),
+          body: { dataset_id: datasetId },
+        }),
+      ),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.conversations(workspaceId) }),
+  });
+}
+
+export function useAiUsage(workspaceId: string, days: number) {
+  return useQuery({
+    queryKey: keys.usage(workspaceId, days),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/ai/usage", {
+          params: { path: { workspace_id: workspaceId }, query: { days } },
+        }),
+      ),
+  });
+}
+
+export function useUpdateWorkspace(workspaceId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: Schemas["WorkspaceUpdate"]) =>
+      unwrap(await api.PATCH("/api/v1/workspaces/{workspace_id}", { params: ws(workspaceId), body })),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: keys.workspaces });
+      client.invalidateQueries({ queryKey: ["usage", workspaceId] });
+    },
+  });
+}
+
+// ----------------------------------------------------------------------------- dashboards
+
+const dash = (workspaceId: string, dashboardId: string) => ({
+  path: { workspace_id: workspaceId, dashboard_id: dashboardId },
+});
+
+export function useDashboards(workspaceId: string) {
+  return useQuery({
+    queryKey: keys.dashboards(workspaceId),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/dashboards", { params: ws(workspaceId) })),
+  });
+}
+
+export function useDashboard(workspaceId: string, dashboardId: string) {
+  return useQuery({
+    queryKey: keys.dashboard(workspaceId, dashboardId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}", {
+          params: dash(workspaceId, dashboardId),
+        }),
+      ),
+  });
+}
+
+/** Every dashboard mutation refreshes the list and the dashboard it touched. */
+function useDashboardMutation<TArgs, TResult>(
+  workspaceId: string,
+  fn: (args: TArgs) => Promise<TResult>,
+  dashboardOf: (args: TArgs, result: TResult) => string | undefined,
+) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (result, args) => {
+      client.invalidateQueries({ queryKey: keys.dashboards(workspaceId) });
+      const id = dashboardOf(args, result);
+      if (id) client.invalidateQueries({ queryKey: keys.dashboard(workspaceId, id) });
+    },
+  });
+}
+
+export function useCreateDashboard(workspaceId: string) {
+  return useDashboardMutation(
+    workspaceId,
+    async (body: Schemas["DashboardIn"]) =>
+      unwrap(await api.POST("/api/v1/workspaces/{workspace_id}/dashboards", { params: ws(workspaceId), body })),
+    (_, result) => result.id,
+  );
+}
+
+export function useUpdateDashboard(workspaceId: string, dashboardId: string) {
+  return useDashboardMutation(
+    workspaceId,
+    async (body: Schemas["DashboardUpdate"]) =>
+      unwrap(
+        await api.PATCH("/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}", {
+          params: dash(workspaceId, dashboardId),
+          body,
+        }),
+      ),
+    () => dashboardId,
+  );
+}
+
+export function useDeleteDashboard(workspaceId: string) {
+  return useDashboardMutation(
+    workspaceId,
+    async (dashboardId: string) => {
+      const { error } = await api.DELETE("/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}", {
+        params: dash(workspaceId, dashboardId),
+      });
+      if (error) throw new Error(problemMessage(error));
+    },
+    () => undefined,
+  );
+}
+
+export function useAddWidget(workspaceId: string) {
+  return useDashboardMutation(
+    workspaceId,
+    async ({ dashboardId, body }: { dashboardId: string; body: Schemas["WidgetIn"] }) =>
+      unwrap(
+        await api.POST("/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/widgets", {
+          params: dash(workspaceId, dashboardId),
+          body,
+        }),
+      ),
+    (args) => args.dashboardId,
+  );
+}
+
+export function useUpdateWidget(workspaceId: string, dashboardId: string) {
+  return useDashboardMutation(
+    workspaceId,
+    async ({ widgetId, body }: { widgetId: string; body: Schemas["WidgetUpdate"] }) =>
+      unwrap(
+        await api.PATCH("/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/widgets/{widget_id}", {
+          params: { path: { workspace_id: workspaceId, dashboard_id: dashboardId, widget_id: widgetId } },
+          body,
+        }),
+      ),
+    () => dashboardId,
+  );
+}
+
+export function useDeleteWidget(workspaceId: string, dashboardId: string) {
+  return useDashboardMutation(
+    workspaceId,
+    async (widgetId: string) => {
+      const { error } = await api.DELETE(
+        "/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/widgets/{widget_id}",
+        { params: { path: { workspace_id: workspaceId, dashboard_id: dashboardId, widget_id: widgetId } } },
+      );
+      if (error) throw new Error(problemMessage(error));
+    },
+    () => dashboardId,
+  );
+}
+
+export function useSetLayout(workspaceId: string, dashboardId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (widgetIds: string[]) =>
+      unwrap(
+        await api.PUT("/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/layout", {
+          params: dash(workspaceId, dashboardId),
+          body: { widget_ids: widgetIds },
+        }),
+      ),
+    onSuccess: (detail) => client.setQueryData(keys.dashboard(workspaceId, dashboardId), detail),
+  });
+}
+
+export function useRefreshDashboard(workspaceId: string, dashboardId: string) {
+  return useDashboardMutation(
+    workspaceId,
+    async () =>
+      unwrap(
+        await api.POST("/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/refresh", {
+          params: dash(workspaceId, dashboardId),
+        }),
+      ),
+    () => dashboardId,
+  );
+}
+
+export function useShareDashboard(workspaceId: string, dashboardId: string) {
+  return useDashboardMutation(
+    workspaceId,
+    async () =>
+      unwrap(
+        await api.POST("/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/share", {
+          params: dash(workspaceId, dashboardId),
+        }),
+      ),
+    () => dashboardId,
+  );
+}
+
+export function useUnshareDashboard(workspaceId: string, dashboardId: string) {
+  return useDashboardMutation(
+    workspaceId,
+    async () => {
+      const { error } = await api.DELETE("/api/v1/workspaces/{workspace_id}/dashboards/{dashboard_id}/share", {
+        params: dash(workspaceId, dashboardId),
+      });
+      if (error) throw new Error(problemMessage(error));
+    },
+    () => dashboardId,
+  );
+}
+
+export function useSharedDashboard(token: string) {
+  return useQuery({
+    queryKey: ["shared", token],
+    retry: false,
+    queryFn: async () => unwrap(await api.GET("/api/v1/shared/{token}", { params: { path: { token } } })),
+  });
+}
+
+// ---------------------------------------------------------------- alerts
+
+const UNREAD_POLL_MS = 60_000;
+
+export function useAlerts(workspaceId: string, unread: boolean) {
+  return useQuery({
+    queryKey: keys.alerts(workspaceId, unread),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/alerts", {
+          params: { path: { workspace_id: workspaceId }, query: { unread } },
+        }),
+      ),
+  });
+}
+
+/** Drives the sidebar badge: polled, and refreshed whenever an alert is read. */
+export function useUnreadAlerts(workspaceId: string) {
+  return useQuery({
+    queryKey: keys.unread(workspaceId),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/alerts/unread", { params: ws(workspaceId) })),
+    refetchInterval: UNREAD_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+function useAlertMutation<T>(workspaceId: string, fn: (arg: T) => Promise<unknown>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["alerts", workspaceId] });
+      void client.invalidateQueries({ queryKey: keys.unread(workspaceId) });
+    },
+  });
+}
+
+export function useMarkAlertRead(workspaceId: string) {
+  return useAlertMutation(workspaceId, async (alertId: string) =>
+    unwrap(
+      await api.POST("/api/v1/workspaces/{workspace_id}/alerts/{alert_id}/read", {
+        params: { path: { workspace_id: workspaceId, alert_id: alertId } },
+      }),
+    ),
+  );
+}
+
+export function useMarkAllAlertsRead(workspaceId: string) {
+  return useAlertMutation(workspaceId, async () =>
+    unwrap(await api.POST("/api/v1/workspaces/{workspace_id}/alerts/read-all", { params: ws(workspaceId) })),
+  );
+}
+
+export function useSchedule(workspaceId: string, datasetId: string) {
+  return useQuery({
+    queryKey: keys.schedule(workspaceId, datasetId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/schedule", {
+          params: { path: { workspace_id: workspaceId, dataset_id: datasetId } },
+        }),
+      ),
+  });
+}
+
+export function useSetSchedule(workspaceId: string, datasetId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (frequency: "off" | "daily" | "weekly") =>
+      unwrap(
+        await api.PUT("/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/schedule", {
+          params: { path: { workspace_id: workspaceId, dataset_id: datasetId } },
+          body: { frequency },
+        }),
+      ),
+    onSuccess: (data) => client.setQueryData(keys.schedule(workspaceId, datasetId), data),
+  });
+}
+
+// ---------------------------------------------------------------- notifications
+
+export function useChannels(workspaceId: string) {
+  return useQuery({
+    queryKey: keys.channels(workspaceId),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/notifications", { params: ws(workspaceId) })),
+  });
+}
+
+function useChannelMutation<T, R>(workspaceId: string, fn: (arg: T) => Promise<R>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => client.invalidateQueries({ queryKey: keys.channels(workspaceId) }),
+  });
+}
+
+export function useCreateChannel(workspaceId: string) {
+  return useChannelMutation(workspaceId, async (body: ChannelIn) =>
+    unwrap(await api.POST("/api/v1/workspaces/{workspace_id}/notifications", { params: ws(workspaceId), body })),
+  );
+}
+
+export function useUpdateChannel(workspaceId: string) {
+  return useChannelMutation(workspaceId, async ({ id, ...body }: ChannelUpdate & { id: string }) =>
+    unwrap(
+      await api.PATCH("/api/v1/workspaces/{workspace_id}/notifications/{channel_id}", {
+        params: { path: { workspace_id: workspaceId, channel_id: id } },
+        body,
+      }),
+    ),
+  );
+}
+
+export function useDeleteChannel(workspaceId: string) {
+  return useChannelMutation(workspaceId, async (id: string) => {
+    const { error, response } = await api.DELETE("/api/v1/workspaces/{workspace_id}/notifications/{channel_id}", {
+      params: { path: { workspace_id: workspaceId, channel_id: id } },
+    });
+    if (error || !response.ok) throw new Error(problemMessage(error, "Couldn't remove this channel."));
+  });
+}
+
+export function useTestChannel(workspaceId: string) {
+  return useChannelMutation(workspaceId, async (id: string) =>
+    unwrap(
+      await api.POST("/api/v1/workspaces/{workspace_id}/notifications/{channel_id}/test", {
+        params: { path: { workspace_id: workspaceId, channel_id: id } },
+      }),
+    ),
+  );
+}

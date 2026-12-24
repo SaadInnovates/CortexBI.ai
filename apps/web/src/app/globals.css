@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+/*
+  CortexBI tokens. Colours come from the brand video and each accent has one meaning:
+  signal = computed evidence and primary actions, agent = AI agent activity,
+  flare = anomalies only. Never use an accent for decoration.
+*/
+@theme {
+  --color-abyss: #070b14;
+  --color-deep: #0c1322;
+  --color-raised: #121b2e;
+  --color-line: #1d2943;
+  --color-line-strong: #2a3a5c;
+  --color-frost: #e7eef7;
+  --color-mist: #8d9bb3;
+  --color-dim: #5f6d86;
+  --color-signal: #43d3ee;
+  --color-signal-deep: #0e7f96;
+  --color-agent: #a291f7;
+  --color-flare: #f2a93b;
+  --color-danger: #f0717a;
+  --color-ok: #5fd4a0;
+
+  --font-sans: var(--font-schibsted), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  /* Type scale: major third (1.25) from 16px. */
+  --text-xs: 0.8rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5625rem;
+  --text-2xl: 1.953rem;
+  --text-3xl: 2.441rem;
+  --text-4xl: 3.052rem;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  background: var(--color-abyss);
+  color: var(--color-frost);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  font-family: var(--font-sans);
+  line-height: 1.55;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-signal) 35%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* A cited number: the "receipt". Dotted signal underline, opens its evidence. */
+.receipt {
+  color: var(--color-frost);
+  text-decoration: underline dotted var(--color-signal);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.receipt:hover,
+.receipt[aria-expanded="true"] {
+  color: var(--color-signal);
+  text-decoration-style: solid;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -16,6 +16,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -111,6 +112,8 @@ class Workspace(IdMixin, TimestampMixin, Base):
     review_policy: Mapped[ReviewPolicy] = mapped_column(
         String(16), default=ReviewPolicy.AUTO, server_default=ReviewPolicy.AUTO.value, nullable=False
     )
+    # Monthly AI spend limit in USD (calendar month, UTC); None means no limit.
+    ai_monthly_budget_usd: Mapped[float | None] = mapped_column(Float)
 
 
 class Membership(IdMixin, TimestampMixin, Base):
@@ -237,6 +240,113 @@ class ChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class Dashboard(IdMixin, TimestampMixin, Base):
+    __tablename__ = "dashboards"
+    __table_args__ = (Index("ix_dashboards_workspace_updated", "workspace_id", "updated_at"),)
+
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+
+
+class DashboardWidget(IdMixin, TimestampMixin, Base):
+    """A pinned chart, table or note. ``spec`` is a snapshot: it renders without re-running anything.
+
+    ``source`` remembers where it came from (dataset, conversation, message), which is what
+    refreshing a widget re-runs its SQL against.
+    """
+
+    __tablename__ = "dashboard_widgets"
+
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    dashboard_id: Mapped[uuid.UUID] = _uuid_fk("dashboards.id")
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # chart | table | note
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    source: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    size: Mapped[str] = mapped_column(String(8), default="half", nullable=False)  # half | full
+    refreshed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DashboardShare(IdMixin, Base):
+    """A public read-only link. Not a tenant table: a visitor's request has no workspace yet,
+    so this row is what tells the API which workspace to scope the rest of the lookup to.
+    Only the token's SHA-256 is stored; the token itself is shown once, when created."""
+
+    __tablename__ = "dashboard_shares"
+
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    dashboard_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("dashboards.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class Alert(IdMixin, Base):
+    """Something an analysis found that deserves attention. One per (dataset, fingerprint):
+    the same finding on a re-run is not raised twice."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (
+        UniqueConstraint("dataset_id", "fingerprint", name="uq_alerts_dataset_fingerprint"),
+        Index("ix_alerts_workspace_created", "workspace_id", "created_at"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    dataset_id: Mapped[uuid.UUID] = _uuid_fk("datasets.id")
+    run_id: Mapped[uuid.UUID | None] = _uuid_fk("analysis_runs.id", nullable=True, ondelete="SET NULL")
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    severity: Mapped[str] = mapped_column(String(8), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    metric: Mapped[str | None] = mapped_column(String(200))
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(300), nullable=False)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class AnalysisSchedule(Base):
+    """Re-analyse a dataset on a timer. Not a tenant table: the scheduler finds due datasets
+    across all workspaces, then scopes each run to its workspace like any other job."""
+
+    __tablename__ = "analysis_schedules"
+
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True
+    )
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    frequency: Mapped[str] = mapped_column(String(8), nullable=False)  # daily | weekly
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+
+
+class NotificationChannel(IdMixin, Base):
+    """Where a workspace's alerts are sent. ``secret`` is the encrypted webhook URL (see crypto.py)."""
+
+    __tablename__ = "notification_channels"
+
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # slack
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    secret: Mapped[str] = mapped_column(Text, nullable=False)
+    secret_hint: Mapped[str] = mapped_column(String(16), nullable=False)
+    min_severity: Mapped[str] = mapped_column(String(8), nullable=False)  # critical | warning | info
+    mode: Mapped[str] = mapped_column(String(8), nullable=False)  # instant | digest
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    digest_through: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 TENANT_TABLES = (
     "datasets",
     "dataset_versions",
@@ -244,6 +354,10 @@ TENANT_TABLES = (
     "run_events",
     "conversations",
     "chat_messages",
+    "dashboards",
+    "dashboard_widgets",
+    "alerts",
+    "notification_channels",
 )
 # Tables that existed when RLS was first enabled (migration 0001); later migrations add their own.
 TENANT_TABLES_0001 = TENANT_TABLES[:4]

@@ -12,6 +12,13 @@ Constraints this adapter works within (per Groq's docs):
   they are parsed here, and invalid JSON is handed to the agent as an input
   that fails validation, so the model sees the error and can retry.
 * ``reasoning_effort`` supports low/medium/high; higher levels map to high.
+* Free plans have small per-model, per-minute token limits. A 429 that comes
+  with a short ``retry-after`` is waited out and retried (before any text has
+  streamed, so nothing is shown twice); longer waits fail fast.
+* Groq checks a request against the per-minute limit as prompt tokens *plus the
+  reply space requested* (``max_completion_tokens``). On a small plan a large
+  reservation is refused outright (413) however short the real reply would be,
+  so with ``tokens_per_minute`` set the reservation is capped to what fits.
 
 The client is created lazily: ``AsyncGroq()`` raises if ``GROQ_API_KEY`` is
 unset, and a missing key must degrade the AI features, not crash the API.
@@ -19,8 +26,10 @@ unset, and a missing key must degrade the AI features, not crash the API.
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Sequence
+import logging
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import groq
@@ -43,19 +52,40 @@ MAX_COMPLETION_TOKENS = 65_536
 _EFFORT = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
 _STOP: dict[str, StopReason] = {"stop": "end_turn", "tool_calls": "tool_use", "length": "max_tokens"}
 _STATE_TAG = "groq"
+RATE_LIMIT_RETRIES = 2
+MAX_RATE_LIMIT_WAIT = 30.0  # seconds; a longer wait is reported instead of blocking the user
+CHARS_PER_TOKEN = 3  # deliberately low (JSON and tool schemas tokenize densely): over-estimates prompts
+MIN_REPLY_TOKENS = 1024
+TOO_LARGE = (
+    "This request is larger than the Groq plan allows per minute. Start a new conversation "
+    "(shorter history), wait a minute, or move the Groq account to a higher tier."
+)
+
+log = logging.getLogger(__name__)
 
 
 class GroqProvider:
     name = "groq"
 
-    def __init__(self, model: str = DEFAULT_MODEL, *, client: groq.AsyncGroq | None = None) -> None:
+    def __init__(
+        self,
+        model: str = DEFAULT_MODEL,
+        *,
+        client: groq.AsyncGroq | None = None,
+        api_key: str | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        tokens_per_minute: int | None = None,
+    ) -> None:
         self.model = model
         self._client = client
+        self._api_key = api_key  # None: the SDK falls back to the GROQ_API_KEY environment variable
+        self._sleep = sleep
+        self._tokens_per_minute = tokens_per_minute  # the plan's per-model limit; None: no cap
 
     def _get_client(self) -> groq.AsyncGroq:
         if self._client is None:
             try:
-                self._client = groq.AsyncGroq()  # reads GROQ_API_KEY
+                self._client = groq.AsyncGroq(api_key=self._api_key)
             except groq.GroqError as error:
                 raise LLMError("Groq credentials are missing (set GROQ_API_KEY)") from error
         return self._client
@@ -83,19 +113,75 @@ class GroqProvider:
             params["reasoning_effort"] = _EFFORT[effort]
             params["include_reasoning"] = False  # not shown to users and not replayed
 
+        if output_schema is None and tools:
+            params["tools"] = [_to_tool(t) for t in tools]
+            params["tool_choice"] = "auto"
+        if self._tokens_per_minute:
+            params["max_completion_tokens"] = self._reply_budget(params, self._tokens_per_minute)
+        for attempt in range(RATE_LIMIT_RETRIES + 1):
+            streamed = False
+
+            async def tracked(delta: str) -> None:
+                nonlocal streamed
+                streamed = True
+                if on_text is not None:
+                    await on_text(delta)
+
+            try:
+                return await self._send(params, output_schema, tracked if on_text else None)
+            except groq.RateLimitError as error:
+                wait = _retry_after(error, attempt)
+                if streamed or attempt == RATE_LIMIT_RETRIES or wait > MAX_RATE_LIMIT_WAIT:
+                    # Logged (provider text stays server-side): tells a per-minute limit from a daily one.
+                    log.warning(
+                        "Groq rate limit on %s, giving up after %d attempts (retry-after %.1fs): %s",
+                        self.model,
+                        attempt + 1,
+                        wait,
+                        _error_message(error),
+                    )
+                    raise LLMError("Groq rate limit reached; try again shortly") from error
+                log.warning("Groq rate limit on %s; retrying in %.1fs", self.model, wait)
+                await self._sleep(wait)
+        raise AssertionError("unreachable: the last attempt returns or raises")
+
+    def _reply_budget(self, params: dict[str, Any], tokens_per_minute: int) -> int:
+        """Largest reply reservation that, with the prompt, fits the per-minute limit."""
+        prompt_chars = len(json.dumps(params["messages"], default=str)) + len(
+            json.dumps(params.get("tools", []))
+        )
+        room = tokens_per_minute - prompt_chars // CHARS_PER_TOKEN - 256  # 256: framing overhead
+        return int(min(params["max_completion_tokens"], max(MIN_REPLY_TOKENS, room)))
+
+    async def _send(
+        self, params: dict[str, Any], output_schema: dict[str, Any] | None, on_text: TextCallback | None
+    ) -> LLMResponse:
+        """One request; maps every provider failure except rate limits (retried by the caller)."""
+        messages = params["messages"]
         try:
             if output_schema is not None:
                 return await self._structured(params, output_schema)
-            if tools:
-                params["tools"] = [_to_tool(t) for t in tools]
-                params["tool_choice"] = "auto"
             return await self._stream(params, on_text)
-        except groq.RateLimitError as error:
-            raise LLMError("Groq rate limit reached; try again shortly") from error
+        except groq.RateLimitError:
+            raise
         except groq.AuthenticationError as error:
             raise LLMError("Groq credentials are missing or invalid") from error
         except groq.APIStatusError as error:
-            raise LLMError(f"Groq API error ({error.status_code}): {_error_message(error)}") from error
+            # The provider's own text can name the account (organisation IDs, plan details): log it,
+            # and give callers, which may show the message to end users, only the status and code.
+            log.warning(
+                "Groq API error %s: %s (messages=%d, prompt_chars=%d, max_completion_tokens=%s)",
+                error.status_code,
+                _error_message(error),
+                len(messages),
+                len(json.dumps(params.get("messages", []), default=str))
+                + len(json.dumps(params.get("tools", []))),
+                params["max_completion_tokens"],
+            )
+            if error.status_code == 413:
+                raise LLMError(TOO_LARGE) from error
+            code = _error_code(error)
+            raise LLMError(f"Groq API error ({error.status_code}{f', {code}' if code else ''})") from error
         except groq.APIConnectionError as error:
             raise LLMError("Could not reach the Groq API") from error
 
@@ -243,6 +329,22 @@ def _usage(model: str, usage: Any) -> Usage:
         cache_read=cached,
         cache_write=0,
     )
+
+
+def _retry_after(error: groq.APIStatusError, attempt: int) -> float:
+    """Seconds to wait before retrying: Groq's ``retry-after`` header, else a short backoff."""
+    header = error.response.headers.get("retry-after") if error.response is not None else None
+    try:
+        return max(0.0, float(header)) if header else 2.0 * (attempt + 1)
+    except ValueError:
+        return 2.0 * (attempt + 1)
+
+
+def _error_code(error: groq.APIStatusError) -> str:
+    body = error.body if isinstance(error.body, dict) else {}
+    detail = body.get("error", {}) if isinstance(body.get("error"), dict) else {}
+    code = detail.get("code")
+    return code if isinstance(code, str) and code.replace("_", "").isalnum() else ""
 
 
 def _error_message(error: groq.APIStatusError) -> str:

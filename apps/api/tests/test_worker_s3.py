@@ -46,7 +46,7 @@ async def test_upload_and_run_through_arq_and_s3(
     retail_sales(rows=600).frame.to_csv(buffer, index=False)
 
     worker = Worker(
-        functions=[jobs.ingest_dataset, jobs.run_analysis],
+        functions=[jobs.ingest_dataset, jobs.run_analysis, jobs.deliver_alerts],
         redis_settings=RedisSettings.from_dsn(s3_services.settings.redis_url),
         ctx={"services": s3_services},
         burst=True,  # process what is queued, then exit

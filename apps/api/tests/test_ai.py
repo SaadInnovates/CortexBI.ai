@@ -14,8 +14,10 @@ from typing import Any
 import httpx
 import pytest
 
-from cortexbi_api.services import InlineQueue
+from cortexbi_api.services import InlineQueue, make_llm, make_llm_roles
+from cortexbi_api.settings import Settings
 from cortexbi_core.agents.fake import Request, ScriptedProvider
+from cortexbi_core.agents.groq_provider import GroqProvider
 from cortexbi_core.agents.llm import ToolCall
 from cortexbi_core.datasets.synthetic import retail_sales
 
@@ -162,10 +164,14 @@ async def test_review_request_changes_then_approve(
     assert (await client.post(url, json={"decision": "approve"})).status_code == 409
 
     events = _events((await client.get(f"/api/v1/workspaces/{ws}/runs/{run['id']}/events")).text)
-    # Replay stops at the first pause; resuming from there shows the rest of the timeline.
-    assert events[-1][0] == "review_required"
+    # A fresh replay shows the whole timeline through both pauses, ending at the approval.
+    kinds = [k for k, _ in events]
+    assert kinds.count("review_required") == 2
+    assert kinds.index("resumed") > kinds.index("review_required")
+    assert kinds[-1] == "completed"
+    resumed_at = next(e["seq"] for k, e in events if k == "resumed")
     tail = await client.get(
-        f"/api/v1/workspaces/{ws}/runs/{run['id']}/events", headers={"Last-Event-ID": str(len(events))}
+        f"/api/v1/workspaces/{ws}/runs/{run['id']}/events", headers={"Last-Event-ID": str(resumed_at - 1)}
     )
     assert next(k for k, _ in _events(tail.text)) == "resumed"
     actions = [e["action"] for e in (await client.get(f"/api/v1/workspaces/{ws}/audit")).json()]
@@ -192,6 +198,7 @@ async def test_chat_streams_sql_results_and_remembers_history(
     ]
     response = await client.post(f"{url}/messages", json={"question": "Which region sells most?"})
     assert response.headers["content-type"].startswith("text/event-stream")
+    assert "no-transform" in response.headers["cache-control"]  # never compressed and buffered
     events = _events(response.text)
     kinds = [k for k, _ in events]
     assert kinds[:2] == ["sql", "result"]
@@ -329,3 +336,83 @@ async def test_chat_team_mode_streams_delegation_and_stores_only_lead_turns(
     assert [t.role for t in replayed] == ["user", "assistant", "user", "assistant", "user"]
     assert replayed[1].tool_calls[0].name == "ask_data_analyst"
     assert replayed[2].tool_results[0].content == "Regions ranked; see the table."
+
+
+def test_groq_key_from_settings_reaches_the_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A key in .env is only loaded into Settings, never os.environ, so it must be passed explicitly."""
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    provider = make_llm(Settings(llm_provider="groq", groq_api_key="gsk_test_only"))  # type: ignore[arg-type]
+    assert isinstance(provider, GroqProvider)
+    assert provider._get_client().api_key == "gsk_test_only"
+
+
+def test_each_agent_gets_its_own_model_and_key() -> None:
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        llm_provider="groq",
+        groq_api_key="gsk_primary_test",
+        groq_api_key_secondary="gsk_secondary_test",
+        analyst_model="openai/gpt-oss-20b",
+        designer_model="qwen/qwen3.8-27b",
+        designer_key="secondary",
+    )
+    roles = make_llm_roles(settings)
+    assert set(roles) == {"data_analyst", "chart_designer"}  # lead and summary keep the default provider
+    analyst, designer = roles["data_analyst"], roles["chart_designer"]
+    assert isinstance(analyst, GroqProvider)
+    assert isinstance(designer, GroqProvider)
+    assert (analyst.model, analyst._get_client().api_key) == ("openai/gpt-oss-20b", "gsk_primary_test")
+    assert (designer.model, designer._get_client().api_key) == ("qwen/qwen3.8-27b", "gsk_secondary_test")
+
+
+async def test_chat_team_sends_each_specialist_to_its_own_provider(
+    client: httpx.AsyncClient,
+    queue: InlineQueue,
+    llm: ScriptedProvider,
+    services: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    register: Any,
+    first_workspace: Any,
+) -> None:
+    monkeypatch.setattr(services, "settings", services.settings.model_copy(update={"chat_mode": "team"}))
+    analyst = ScriptedProvider(model="analyst-model")
+    monkeypatch.setattr(services, "llm_roles", {"data_analyst": analyst})
+    await register(client, "routing@example.com")
+    ws = await first_workspace(client)
+    dataset_id = await _ready_dataset(client, queue, ws)
+    conversation = (
+        await client.post(f"/api/v1/workspaces/{ws}/conversations", json={"dataset_id": dataset_id})
+    ).json()
+    url = f"/api/v1/workspaces/{ws}/conversations/{conversation['id']}"
+
+    sql = "SELECT COUNT(*) AS n FROM data"
+    llm.script = [[ToolCall("d1", "ask_data_analyst", {"task": "Count rows"})], "There are many rows."]
+    analyst.script = [[ToolCall("s1", "run_sql", {"sql": sql, "purpose": "count"})], "Counted."]
+    await client.post(f"{url}/messages", json={"question": "How many rows?"})
+
+    assert len(analyst.requests) == 2  # the analyst's whole tool loop ran on its own provider
+    assert all("data analyst" in r.system for r in analyst.requests)
+    assert all("lead analyst" in r.system for r in llm.requests)  # the lead stayed on the default
+    assert analyst.requests[0].effort == "low"
+    # Small reply reservations, so per-minute token limits allow the next call.
+    assert analyst.requests[0].max_tokens == 3072
+    assert llm.requests[0].max_tokens == 4096
+    usage = (await client.get(url)).json()["messages"][1]["usage"]
+    assert usage["model"] == "scripted, analyst-model"  # every distinct model used, lead first
+    assert usage["calls"] == 4
+
+
+def test_empty_env_lines_count_as_unset() -> None:
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        llm_provider="groq",
+        groq_api_key="gsk_primary_test",
+        groq_api_key_secondary="",
+        lead_model="",
+        analyst_key="secondary",
+    )
+    roles = make_llm_roles(settings)
+    assert set(roles) == {"data_analyst"}  # an empty LEAD_MODEL adds nothing
+    analyst = roles["data_analyst"]
+    assert isinstance(analyst, GroqProvider)
+    assert analyst._get_client().api_key == "gsk_primary_test"  # empty second key: fall back

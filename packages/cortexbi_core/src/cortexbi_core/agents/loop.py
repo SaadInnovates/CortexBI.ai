@@ -37,6 +37,7 @@ async def run_tool_loop(
     effort: Effort = "medium",
     on_text: TextCallback | None = None,
     parallel_tools: bool = False,
+    max_tokens: int = 64_000,
 ) -> LoopOutcome:
     """Run until the model answers without tool calls, fails, or uses up ``max_steps``.
 
@@ -49,7 +50,7 @@ async def run_tool_loop(
     for _ in range(max_steps):
         try:
             response = await provider.complete(
-                system=system, turns=turns, tools=tools, effort=effort, on_text=on_text
+                system=system, turns=turns, tools=tools, effort=effort, on_text=on_text, max_tokens=max_tokens
             )
         except LLMError as error:
             return LoopOutcome(str(error), tuple(turns[start:]), usage, stopped_early=True, error=str(error))

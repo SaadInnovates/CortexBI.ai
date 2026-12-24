@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_REPO_ENV = Path(__file__).resolve().parents[4] / ".env"
+
 _DEV_SECRET = "dev-only-insecure-secret-change-me-0123456789"  # noqa: S105 - rejected outside development
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # The repo-root .env applies wherever the process starts; a .env in the working directory overrides it.
+    model_config = SettingsConfigDict(env_file=(_REPO_ENV, ".env"), env_file_encoding="utf-8", extra="ignore")
 
     env: Literal["development", "test", "production"] = Field("development", alias="CORTEXBI_ENV")
 
@@ -37,6 +41,8 @@ class Settings(BaseSettings):
     secrets_encryption_key: SecretStr = SecretStr("")
 
     cors_origins: list[str] = ["http://localhost:3000"]
+    # Public address of the web app, for links in messages sent outside it (Slack alerts).
+    web_url: str = "http://localhost:3000"
     cookie_secure: bool = False
 
     # AI layer. "groq" (default, GROQ_API_KEY) or "anthropic" (ANTHROPIC_API_KEY or `ant auth login`);
@@ -44,6 +50,25 @@ class Settings(BaseSettings):
     # llm_model empty means the provider's default model.
     llm_provider: Literal["groq", "anthropic", "fake", "none"] = "groq"
     llm_model: str | None = None
+    # Read from the environment or from .env (pydantic only loads declared fields from .env,
+    # so the key must be declared here to reach the Groq client).
+    groq_api_key: SecretStr | None = None
+    # Optional second Groq key (another Groq project or organisation), chosen per agent below.
+    groq_api_key_secondary: SecretStr | None = None
+    # Your Groq plan's tokens-per-minute limit per model (free plan: 8000). Groq counts the reply
+    # space requested against it, so replies are capped to fit. 0 = no cap (higher tiers).
+    groq_tokens_per_minute: int = 0
+    # Per-agent models (Groq only). Empty means llm_model / the provider default. Groq's free plans
+    # limit tokens per minute per model, so giving agents different models also spreads the load.
+    lead_model: str | None = None
+    analyst_model: str | None = None
+    designer_model: str | None = None
+    narrative_model: str | None = None
+    # Which Groq key each agent uses.
+    lead_key: Literal["primary", "secondary"] = "primary"
+    analyst_key: Literal["primary", "secondary"] = "primary"
+    designer_key: Literal["primary", "secondary"] = "primary"
+    narrative_key: Literal["primary", "secondary"] = "primary"
     # "team": a lead agent delegating to a data analyst and a chart designer (multi-agent);
     # "single": one agent with every tool (fewer model calls).
     chat_mode: Literal["team", "single"] = "team"

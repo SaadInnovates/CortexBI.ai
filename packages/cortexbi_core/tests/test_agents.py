@@ -13,9 +13,12 @@ from cortexbi_core.agents.claude import _to_message, _to_response
 from cortexbi_core.agents.fake import Request, ScriptedProvider
 from cortexbi_core.agents.llm import LLMError, LLMRefusalError, ToolCall, ToolResult, Turn, Usage
 from cortexbi_core.agents.narrative import (
+    MAX_FACTS_PER_KIND,
+    PROVIDER_ERROR,
     NarrativeDraft,
     check_grounding,
     format_value,
+    prompt_facts,
     render,
     write_narrative,
 )
@@ -190,8 +193,32 @@ async def test_write_narrative_happy_path(result: Any) -> None:
     assert "{fact:" not in outcome.narrative.headline
     request = provider.requests[0]
     assert request.output_schema is not None
-    assert request.effort == "high"
+    assert request.effort == "low"  # measured: "high" spent 3-7x the tokens for no better grounding
     assert "kpi.total.revenue |" in request.system  # facts live in the cached system prefix
+
+
+async def test_cut_off_json_is_retried_once_then_falls_back(result: Any) -> None:
+    cut_off = LLMError("Groq API error (400, json_validate_failed)")
+    provider = ScriptedProvider([cut_off, _good_narrative])
+    outcome = await write_narrative(provider, result)
+    assert outcome.narrative.source == "llm"
+    assert outcome.attempts == 2
+    assert provider.requests[0].turns == provider.requests[1].turns, "same request, no feedback turn"
+
+    twice = await write_narrative(ScriptedProvider([cut_off, cut_off]), result)
+    assert twice.narrative.source == "template"
+    assert twice.narrative.grounding_violations[0].startswith(PROVIDER_ERROR)
+
+    other = ScriptedProvider([LLMError("Groq credentials are missing or invalid")])
+    assert (await write_narrative(other, result)).attempts == 1, "only cut-off replies are retried"
+
+
+def test_prompt_keeps_every_kind_of_fact_without_one_dominating(result: Any) -> None:
+    shown = prompt_facts(result)
+    kinds = [f.id.split(".", 1)[0] for f in shown]
+    assert set(kinds) == {f.id.split(".", 1)[0] for f in result.facts}, "every kind is represented"
+    assert max(kinds.count(k) for k in set(kinds)) <= MAX_FACTS_PER_KIND
+    assert len(shown) < len(result.facts)
 
 
 async def test_write_narrative_retries_with_feedback_then_succeeds(result: Any) -> None:
@@ -496,3 +523,30 @@ async def test_claude_missing_credentials_is_an_llm_error() -> None:
     stub = _StubClient(_message([{"type": "text", "text": "x"}]), errors=[no_auth])
     with pytest.raises(LLMError, match="credentials are missing"):
         await ClaudeProvider(client=stub).complete(system="s", turns=[Turn(role="user", text="q")])  # type: ignore[arg-type]
+
+
+def test_values_are_shown_in_their_own_unit() -> None:
+    from cortexbi_core.agents.narrative import render  # noqa: PLC0415
+
+    facts = {
+        "compare.revenue.delta_pct": Fact(id="compare.revenue.delta_pct", label="change (%)", value=24.4669),
+        "concentration.product.top_share": Fact(
+            id="concentration.product.top_share", label="Share of revenue", value=0.5194
+        ),
+        "forecast.revenue.h1.lower_95": Fact(
+            id="forecast.revenue.h1.lower_95", label="revenue forecast 95% lower bound", value=2307329.7
+        ),
+    }
+    assert format_value(facts["compare.revenue.delta_pct"]) == "24.5%"
+    assert format_value(facts["concentration.product.top_share"]) == "51.9%"  # a fraction, not 0.5%
+    assert format_value(facts["forecast.revenue.h1.lower_95"]) == "2.31M"  # "95%" in a label is not a unit
+    text = "Up {fact:compare.revenue.delta_pct}%; top product {fact:concentration.product.top_share} %."
+    assert render(text, facts) == "Up 24.5%; top product 51.9%."  # a typed % is never doubled
+
+
+def test_a_share_written_as_a_percentage_passes_grounding() -> None:
+    from cortexbi_core.agents.narrative import _matches  # noqa: PLC0415
+
+    share = Fact(id="concentration.product.top_share", label="Share of revenue", value=0.5194)
+    assert _matches(51.9, "%", 1, share)
+    assert not _matches(61.9, "%", 1, share)

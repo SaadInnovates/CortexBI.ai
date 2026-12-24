@@ -20,11 +20,12 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
 from cortexbi_core.agents.chat import Answerer, ChatAgent, facts_from_result
-from cortexbi_core.agents.llm import LLMProvider, Turn, turn_from_json, turn_to_json
-from cortexbi_core.agents.team import TeamAgent
+from cortexbi_core.agents.llm import Turn, turn_from_json, turn_to_json
+from cortexbi_core.agents.team import SPECIALISTS, TeamAgent
 from cortexbi_core.analytics.models import SemanticModel
 
 from .. import audit
+from ..ai_usage import ensure_within_budget
 from ..db import set_tenant, utcnow
 from ..deps import EditorCtx, ServicesDep, ViewerCtx, WorkspaceContext, client_ip
 from ..errors import Conflict, NotFound, ServiceUnavailable
@@ -54,7 +55,7 @@ async def create_conversation(body: ConversationIn, request: Request, ctx: Edito
     conversation = Conversation(
         workspace_id=ctx.workspace_id,
         dataset_id=dataset.id,
-        title=body.title or f"Questions about {dataset.name}",
+        title=body.title or f"{DEFAULT_TITLE}{dataset.name}",
         created_by=ctx.user.id,
     )
     ctx.session.add(conversation)
@@ -99,6 +100,53 @@ async def delete_conversation(conversation_id: uuid.UUID, ctx: EditorCtx) -> Non
     await ctx.session.commit()
 
 
+ACTIVITY_EVENTS = frozenset({"agent", "result", "chart", "tool_error"})
+
+
+TITLE_LENGTH = 80
+DEFAULT_TITLE = "Questions about "  # replaced by the first question unless a title was given
+
+
+def title_from(question: str) -> str:
+    """A conversation is named after its first question, cut at a word boundary."""
+    text = " ".join(question.split())
+    if len(text) <= TITLE_LENGTH:
+        return text
+    cut = text[: TITLE_LENGTH - 1].rsplit(" ", 1)[0]
+    return cut.rstrip(",.;:") + "\u2026"
+
+
+def activity_log(
+    events: list[tuple[str, dict[str, Any]]], queries: list[Any], charts: list[Any]
+) -> list[dict[str, Any]]:
+    """The answer's steps in the order they streamed; queries and charts by index, not copied.
+
+    Team specialists' artifacts are merged as each one finishes, so stream order and storage
+    order differ. The streamed payload is the stored object itself, so identity finds the index.
+    """
+    query_at = {id(q): i for i, q in enumerate(queries)}
+    chart_at = {id(c): i for i, c in enumerate(charts)}
+    log: list[dict[str, Any]] = []
+    for kind, payload in events:
+        if kind == "agent":
+            log.append(
+                {"kind": "agent", **{k: payload[k] for k in ("agent", "status", "task") if k in payload}}
+            )
+        elif kind == "tool_error":
+            log.append(
+                {
+                    "kind": "tool_error",
+                    "message": str(payload.get("message", "")),
+                    "agent": payload.get("agent"),
+                }
+            )
+        elif kind == "result" and id(payload) in query_at:
+            log.append({"kind": "query", "index": query_at[id(payload)]})
+        elif kind == "chart" and id(payload) in chart_at:
+            log.append({"kind": "chart", "index": chart_at[id(payload)]})
+    return log
+
+
 def _sse(kind: str, payload: dict[str, Any]) -> str:
     return f"event: {kind}\ndata: {json.dumps(payload, default=str)}\n\n"
 
@@ -110,6 +158,7 @@ async def ask(
     if services.llm is None:
         raise ServiceUnavailable("AI features are not configured (set LLM_PROVIDER and credentials)")
     await enforce(services.redis, f"chat:{ctx.user.id}", limit=services.settings.chat_rate_limit_per_minute)
+    await ensure_within_budget(ctx.session, ctx.workspace_id)
     conversation = await _get_conversation(ctx, conversation_id)
     version = await latest_version(ctx, conversation.dataset_id)
     if version is None or version.status != DatasetStatus.READY or version.parquet_key is None:
@@ -138,20 +187,27 @@ async def ask(
         .limit(1)
     )
     sandbox = await services.sandboxes.get(services.storage, version.id, version.parquet_key)
-    agent_class = TeamAgent if services.settings.chat_mode == "team" else ChatAgent
-    agent: Answerer = agent_class(
-        provider=services.llm,
-        sandbox=sandbox,
-        facts=facts_from_result(latest_run),
-        semantic_model=SemanticModel.model_validate(version.semantic_model)
+    context: dict[str, Any] = {
+        "sandbox": sandbox,
+        "facts": facts_from_result(latest_run),
+        "semantic_model": SemanticModel.model_validate(version.semantic_model)
         if version.semantic_model
         else None,
-        row_count=version.row_count,
-    )
+        "row_count": version.row_count,
+    }
+    agent: Answerer
+    models: list[str]
+    if services.settings.chat_mode == "team":
+        lead = services.llm_for("lead") or services.llm
+        specialists = {s.name: p for s in SPECIALISTS if (p := services.llm_for(s.name)) is not None}
+        team = TeamAgent(provider=lead, providers=specialists, **context)
+        agent, models = team, team.models
+    else:
+        agent, models = ChatAgent(provider=services.llm, **context), [services.llm.model]
     return StreamingResponse(
         _answer_stream(
             services=services,
-            llm=services.llm,
+            models=models,
             workspace_id=ctx.workspace_id,
             conversation_id=conversation.id,
             agent=agent,
@@ -159,14 +215,15 @@ async def ask(
             question=body.question,
         ),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        # no-transform stops proxies (and Next.js's gzip) from buffering the stream until it ends.
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
 
 
 async def _answer_stream(
     *,
     services: Services,
-    llm: LLMProvider,
+    models: list[str],
     workspace_id: uuid.UUID,
     conversation_id: uuid.UUID,
     agent: Answerer,
@@ -175,8 +232,11 @@ async def _answer_stream(
 ) -> AsyncIterator[str]:
     """Runs after the request handler returns, so it uses its own tenant-scoped session."""
     queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+    events: list[tuple[str, dict[str, Any]]] = []  # what happened, in order, for replaying saved answers
 
     async def emit(kind: str, payload: dict[str, Any]) -> None:
+        if kind in ACTIVITY_EVENTS:
+            events.append((kind, payload))
         await queue.put((kind, payload))
 
     async def run() -> Any:
@@ -202,7 +262,7 @@ async def _answer_stream(
             select(func.max(ChatMessage.seq)).where(ChatMessage.conversation_id == conversation_id)
         )
         seq = (last or 0) + 1
-        usage = {**outcome.usage.as_dict(), "model": llm.model}
+        usage = {**outcome.usage.as_dict(), "model": ", ".join(models), "trace": list(outcome.trace)}
         session.add(
             ChatMessage(
                 workspace_id=workspace_id,
@@ -218,7 +278,11 @@ async def _answer_stream(
             seq=seq + 1,
             role="assistant",
             content=outcome.answer,
-            artifacts={"queries": outcome.artifacts.queries, "charts": outcome.artifacts.charts},
+            artifacts={
+                "queries": outcome.artifacts.queries,
+                "charts": outcome.artifacts.charts,
+                "activity": activity_log(events, outcome.artifacts.queries, outcome.artifacts.charts),
+            },
             turns=[] if outcome.stopped_early else [turn_to_json(t) for t in outcome.new_turns],
             usage=usage,
         )
@@ -226,5 +290,7 @@ async def _answer_stream(
         conversation = await session.get(Conversation, conversation_id)
         if conversation is not None:
             conversation.updated_at = utcnow()
+            if seq == 1 and conversation.title.startswith(DEFAULT_TITLE):
+                conversation.title = title_from(question)
         await session.commit()
         yield _sse("done", {"message_id": reply.id, "usage": usage, "stopped_early": outcome.stopped_early})

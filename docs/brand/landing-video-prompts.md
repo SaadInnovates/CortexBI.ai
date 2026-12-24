@@ -2,6 +2,21 @@
 
 Five connected 8-second clips (about 40 s) that loop seamlessly behind the landing-page hero.
 
+## Prompt files
+
+Each file below holds only the text to paste into Flow, with the style anchor already included:
+
+| Stage | File | Start frame |
+|---|---|---|
+| 1 | `flow-prompts/stage-1-raw-data.txt` | none (text to video) |
+| 2 | `flow-prompts/stage-2-structured.txt` | last frame of clip 1 |
+| 3 | `flow-prompts/stage-3-analysis-forecast.txt` | last frame of clip 2 |
+| 4 | `flow-prompts/stage-4-agents.txt` | last frame of clip 3 |
+| 5 | `flow-prompts/stage-5-system-loop.txt` | last frame of clip 4 (end frame: first frame of clip 1) |
+
+Clips and extracted frames go in `media/landing-video/` (not committed to git):
+`clip-1.mp4` ... `clip-5.mp4`, `clip-N-last.png`, `clip-1-first.png`.
+
 ## How to generate
 
 - Settings: 16:9, 1080p if available, the highest-quality Veo model on your plan.
@@ -15,7 +30,7 @@ Five connected 8-second clips (about 40 s) that loop seamlessly behind the landi
 ## Style anchor
 
 ```
-Cinematic abstract 3D motion graphic, one continuous shot. Deep navy-black background (#070B14), luminous electric-cyan and soft-violet light, a single warm amber accent only where noted. Volumetric haze, subtle depth of field, fine film grain, elegant and premium, calm pacing. Camera performs a slow, steady forward dolly at constant speed throughout. All motion and detail stay in the right two-thirds of the frame; the left third remains dark, soft and empty. No text, no letters, no numbers, no logos, no user interface, no people, no hard cuts.
+Cinematic abstract 3D motion graphic, one continuous shot. Deep navy-black background (#070B14), luminous electric-cyan and soft-violet light, a single warm amber accent only where noted. Volumetric haze, subtle depth of field, very light digital grain, elegant and premium, calm pacing. Camera performs a slow, steady forward dolly at constant speed throughout. All motion and detail stay in the right two-thirds of the frame; the left third remains dark, soft and empty. No text, no letters, no numbers, no logos, no user interface, no people, no hard cuts. Full-bleed image edge to edge: no border, no frame, no rounded corners, no vignette edges.
 ```
 
 ## Stage 1 (0-8 s): raw data
@@ -45,7 +60,7 @@ Start frame: last frame of stage 2.
 Start frame: last frame of stage 3.
 
 ```
-[STYLE ANCHOR] Continuing the same shot: the forward line of light splits into three luminous orbs (one cyan, one violet, one pale white) that orbit around a brighter central core. Thin threads of light connect the orbs to the core and to each other, and small pulses of light travel back and forth along the threads, like messages being exchanged between collaborating minds. Fragments of glowing bar shapes and grid cells float between them. The camera slowly arcs around the group while still drifting forward. Ending frame: the core glowing brightly, the orbs and threads forming a small constellation.
+[STYLE ANCHOR] Continuing the same shot: the dashed line of light gathers into a bright point at its far end and splits into three luminous orbs (one cyan, one violet, one pale white) that orbit around a brighter central core. Thin threads of light connect the orbs to the core and to each other, and small pulses of light travel back and forth along the threads, like messages being exchanged between collaborating minds. Fragments of glowing bar shapes and grid cells float between them. The camera slowly arcs around the group while still drifting forward. Ending frame: the core glowing brightly, the orbs and threads forming a small constellation.
 ```
 
 ## Stage 5 (32-40 s): the whole system, then back to the start
@@ -53,7 +68,7 @@ Start frame: last frame of stage 3.
 Start frame: last frame of stage 4. End frame (if supported): first frame of stage 1.
 
 ```
-[STYLE ANCHOR] Continuing the same shot: the camera pulls back smoothly and reveals that the constellation is one part of a vast, softly glowing network of connected nodes shaped like the folds of a brain's cortex, pulsing gently with cyan and violet light. After a calm moment, the network's light softly dissolves outward into thousands of tiny drifting particles that scatter into dark space, returning to a quiet field of floating glowing dust. Ending frame: scattered, slowly drifting cyan and violet particles in darkness, calm and unorganised.
+[STYLE ANCHOR] Continuing the same shot: the camera pulls back smoothly and reveals that the constellation is one part of a vast, softly glowing network of connected nodes shaped like the folds of a brain's cortex, pulsing gently with cyan and violet light. After a calm moment, the whole network collapses inward to a single bright point just right of centre, then bursts outward to the right as a fan-shaped spray of thousands of glowing cyan and violet particles around a soft warm beam of light pointing to the right edge of the frame. Ending frame: a cone of glowing particles and light rays fanning out from a bright point at the centre toward the right edge, the left half of the frame dark and empty.
 ```
 
 ## On the page (Phase 4)

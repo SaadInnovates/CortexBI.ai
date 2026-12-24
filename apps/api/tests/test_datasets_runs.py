@@ -124,12 +124,13 @@ async def test_run_lifecycle_with_events_and_sse_replay(
     # Replay over the real SSE route returns the whole timeline, ending with "completed".
     response = await client.get(f"/api/v1/workspaces/{ws}/runs/{run_id}/events")
     assert response.headers["content-type"].startswith("text/event-stream")
+    assert "no-transform" in response.headers["cache-control"]  # never compressed and buffered
     events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
     types = [e["type"] for e in events]
     assert types[0] == "started"
     assert types[-1] == "completed"
     stages = [e["data"]["stage"] for e in events if e["type"] == "progress"]
-    assert stages == ["profile", "kpis", "timeseries", "anomalies", "drivers", "narrative"]
+    assert stages == ["profile", "kpis", "timeseries", "anomalies", "drivers", "alerts", "narrative"]
     assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
 
     # Last-Event-ID resumes after the given sequence number.

@@ -27,11 +27,19 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..analytics.models import AnalysisResult, Fact
-from .llm import LLMError, LLMProvider, Turn, Usage
+from .llm import Effort, LLMError, LLMProvider, Turn, Usage
 
 PLACEHOLDER = re.compile(r"\{fact:([A-Za-z0-9_.\-]+)\}")
 NUMBER = re.compile(r"(?<![\w.])[-+]?\$?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(%|[KMB]\b|k\b|bn\b)?")
-MAX_FACTS_IN_PROMPT = 160
+MAX_FACTS_IN_PROMPT = 96
+# Per kind of fact (the id's first segment). Forecasts alone emit ~30 facts; without a cap they crowd out
+# everything else and the prompt eats the reply's share of a per-minute token limit.
+MAX_FACTS_PER_KIND = 8
+PROVIDER_ERROR = "provider error: "
+RETRYABLE_PROVIDER_ERRORS = ("json_validate_failed",)  # the model's JSON was cut off or malformed
+# Measured on gpt-oss-120b (2026-12-23): "high" spent 9.5k-25k output tokens per summary, mostly hidden
+# reasoning, and once failed to produce JSON at all; "low" used ~3.5k and passed the grounding check.
+NARRATIVE_EFFORT: Effort = "low"
 
 
 class _Strict(BaseModel):
@@ -153,13 +161,29 @@ weak evidence (for example a short history or a high forecast error), and say wh
 # --------------------------------------------------------------------------- rendering
 
 
+# Fact units, from the stable fact-ID conventions of the analytics layer (not from labels: a label
+# such as "95% lower bound" names an interval, not a percentage).
+PERCENT_IDS = ("_pct", "mape")  # already in percent: 24.47 means 24.47%
+FRACTION_IDS = ("share", "share_of_change", ".rate", "_rate")  # 0-1: 0.519 means 51.9%
+
+
+def unit_of(fact: Fact) -> Literal["percent", "fraction", "number"]:
+    if fact.id.endswith(PERCENT_IDS):
+        return "percent"
+    if fact.id.endswith(FRACTION_IDS):
+        return "fraction"
+    return "number"
+
+
 def format_value(fact: Fact) -> str:  # noqa: PLR0911 - one return per display format
     value = fact.value
     if not math.isfinite(value):
         return "n/a"
-    is_pct = fact.id.endswith("_pct") or "%" in fact.label or fact.id.endswith("share")
-    if is_pct:
+    unit = unit_of(fact)
+    if unit == "percent":
         return f"{value:.1f}%"
+    if unit == "fraction":
+        return f"{value * 100:.1f}%"
     magnitude = abs(value)
     if magnitude >= 1e9:
         return f"{value / 1e9:.2f}B"
@@ -172,10 +196,18 @@ def format_value(fact: Fact) -> str:  # noqa: PLR0911 - one return per display f
     return f"{value:,.2f}"
 
 
+_RENDERABLE = re.compile(PLACEHOLDER.pattern + r"(\s?%)?")
+
+
 def render(text: str, facts: Mapping[str, Fact]) -> str:
-    return PLACEHOLDER.sub(
-        lambda m: format_value(facts[m.group(1)]) if m.group(1) in facts else m.group(0), text
-    )
+    def one(m: re.Match[str]) -> str:
+        if m.group(1) not in facts:
+            return m.group(0)
+        shown, typed_pct = format_value(facts[m.group(1)]), m.group(2) or ""
+        # Models often write "{fact:x}%"; the value already carries its unit, so don't double it.
+        return shown if shown.endswith("%") else shown + typed_pct
+
+    return _RENDERABLE.sub(one, text)
 
 
 # --------------------------------------------------------------------------- grounding
@@ -194,6 +226,8 @@ _SCALE = {"K": 1e3, "k": 1e3, "M": 1e6, "B": 1e9, "bn": 1e9}
 
 def _matches(value: float, suffix: str | None, decimals: int, fact: Fact) -> bool:
     candidates = [fact.value, abs(fact.value)]
+    if suffix == "%" and unit_of(fact) == "fraction":  # "51.9%" written for a share stored as 0.519
+        candidates += [fact.value * 100, abs(fact.value) * 100]
     scale = _SCALE.get(suffix or "", 1.0)
     written = value * scale
     tolerance = 0.5 * 10 ** (-decimals) * scale  # half a unit in the last written place
@@ -373,6 +407,21 @@ def template_narrative(result: AnalysisResult, violations: list[str] | None = No
 # --------------------------------------------------------------------------- writer
 
 
+def prompt_facts(result: AnalysisResult) -> list[Fact]:
+    """The facts shown to the model: every kind represented, none dominating, original order kept.
+
+    Grounding still checks against *all* facts, so a narrative can never cite a number that wasn't computed.
+    """
+    seen: dict[str, int] = {}
+    chosen = []
+    for fact in result.facts:
+        kind = fact.id.split(".", 1)[0]
+        if seen.get(kind, 0) < MAX_FACTS_PER_KIND:
+            seen[kind] = seen.get(kind, 0) + 1
+            chosen.append(fact)
+    return chosen[:MAX_FACTS_IN_PROMPT]
+
+
 def facts_prompt(result: AnalysisResult) -> str:
     model = result.semantic_model
     lines = [
@@ -383,7 +432,7 @@ def facts_prompt(result: AnalysisResult) -> str:
         "",
         "Fact registry (id | label | value):",
     ]
-    lines += [f"{f.id} | {f.label} | {f.value:.6g}" for f in result.facts[:MAX_FACTS_IN_PROMPT]]
+    lines += [f"{f.id} | {f.label} | {f.value:.6g}" for f in prompt_facts(result)]
     if result.warnings:
         lines += ["", "Data warnings:", *(f"- {w}" for w in result.warnings)]
     return "\n".join(lines)
@@ -397,7 +446,11 @@ class NarrativeOutcome:
 
 
 async def write_narrative(
-    provider: LLMProvider, result: AnalysisResult, *, feedback: str | None = None
+    provider: LLMProvider,
+    result: AnalysisResult,
+    *,
+    feedback: str | None = None,
+    effort: Effort = NARRATIVE_EFFORT,
 ) -> NarrativeOutcome:
     facts = {f.id: f for f in result.facts}
     if not facts:
@@ -415,10 +468,13 @@ async def write_narrative(
     for attempt in (1, 2):
         try:
             response = await provider.complete(
-                system=system, turns=turns, output_schema=NARRATIVE_SCHEMA, effort="high", max_tokens=32_000
+                system=system, turns=turns, output_schema=NARRATIVE_SCHEMA, effort=effort, max_tokens=32_000
             )
         except LLMError as error:
-            return NarrativeOutcome(template_narrative(result, [f"provider error: {error}"]), usage, attempt)
+            violations = [f"{PROVIDER_ERROR}{error}"]
+            if attempt == 1 and any(code in str(error) for code in RETRYABLE_PROVIDER_ERRORS):
+                continue  # a cut-off reply usually succeeds on a second try; same request
+            return NarrativeOutcome(template_narrative(result, violations), usage, attempt)
         usage = usage + response.usage
         try:
             draft = NarrativeDraft.model_validate(json.loads(response.text))

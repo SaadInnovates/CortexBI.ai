@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator, model_validator
 
 from cortexbi_core.analytics.models import SemanticModel
 
@@ -68,6 +68,8 @@ class WorkspaceIn(BaseModel):
 class WorkspaceUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     review_policy: ReviewPolicy | None = None
+    # Send null to remove the limit; omit to leave it unchanged.
+    ai_monthly_budget_usd: float | None = Field(default=None, ge=0, le=1_000_000)
 
 
 class WorkspaceOut(Schema):
@@ -76,6 +78,7 @@ class WorkspaceOut(Schema):
     slug: str
     role: Role
     review_policy: ReviewPolicy
+    ai_monthly_budget_usd: float | None = None
     created_at: datetime
 
 
@@ -218,5 +221,228 @@ class ConversationDetail(ConversationOut):
     messages: list[ChatMessageOut]
 
 
+# ----------------------------------------------------------------------------- AI usage
+
+
+class UsageTotals(BaseModel):
+    cost_usd: float
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    answers: int
+    analyses: int
+
+
+class UsageDay(BaseModel):
+    date: date
+    chat_cost_usd: float
+    analysis_cost_usd: float
+
+
+class UsageBreakdown(BaseModel):
+    """Totals for one model or one agent."""
+
+    name: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    duration_ms: int
+
+
+class AiUsageOut(BaseModel):
+    days: int
+    since: datetime
+    totals: UsageTotals
+    month_to_date_usd: float
+    budget_usd: float | None
+    budget_used_pct: float | None
+    daily: list[UsageDay]
+    by_model: list[UsageBreakdown]
+    by_agent: list[UsageBreakdown]
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
+
+
+# ----------------------------------------------------------------------------- dashboards
+
+WidgetKind = Literal["chart", "table", "note"]
+WidgetSize = Literal["half", "full"]
+
+
+class DashboardIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class DashboardUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class PinSource(BaseModel):
+    """A chart or query result from a saved chat answer."""
+
+    message_id: int
+    kind: Literal["chart", "query"]
+    index: int = Field(ge=0)
+
+
+class WidgetIn(BaseModel):
+    """Pin something from a chat answer (``source``), or add a written note (``text``)."""
+
+    source: PinSource | None = None
+    text: str | None = Field(default=None, min_length=1, max_length=4000)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    size: WidgetSize = "half"
+
+    @model_validator(mode="after")
+    def _one_kind(self) -> WidgetIn:
+        if (self.source is None) == (self.text is None):
+            raise ValueError("Give either a source to pin or the text of a note")
+        return self
+
+
+class WidgetUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    size: WidgetSize | None = None
+    text: str | None = Field(default=None, min_length=1, max_length=4000)
+
+
+class LayoutIn(BaseModel):
+    widget_ids: list[uuid.UUID] = Field(max_length=200)
+
+
+class WidgetOut(Schema):
+    id: uuid.UUID
+    kind: WidgetKind
+    title: str
+    spec: dict[str, Any]
+    size: WidgetSize
+    position: int
+    refreshed_at: datetime | None
+    created_at: datetime
+
+
+class DashboardOut(Schema):
+    id: uuid.UUID
+    name: str
+    description: str | None
+    widget_count: int = 0
+    shared: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class DashboardDetail(DashboardOut):
+    widgets: list[WidgetOut]
+
+
+class ShareOut(BaseModel):
+    """The token appears only here, once; the server keeps just its hash."""
+
+    token: str
+    path: str
+
+
+class RefreshOut(BaseModel):
+    refreshed: int
+    failed: list[str]
+
+
+class SharedDashboardOut(BaseModel):
+    name: str
+    description: str | None
+    workspace_name: str
+    updated_at: datetime
+    widgets: list[WidgetOut]
+
+
+# ----------------------------------------------------------------------------- alerts
+
+AlertSeverity = Literal["info", "warning", "critical"]
+ScheduleFrequency = Literal["off", "daily", "weekly"]
+
+
+class AlertOut(Schema):
+    id: uuid.UUID
+    dataset_id: uuid.UUID
+    dataset_name: str = ""
+    run_id: uuid.UUID | None
+    kind: str
+    severity: AlertSeverity
+    title: str
+    body: str
+    metric: str | None
+    details: dict[str, Any]
+    read_at: datetime | None
+    created_at: datetime
+
+
+class AlertsOut(BaseModel):
+    items: list[AlertOut]
+    unread: int
+
+
+class UnreadOut(BaseModel):
+    unread: int
+    critical: int
+
+
+class ReadAllOut(BaseModel):
+    marked: int
+
+
+class ScheduleIn(BaseModel):
+    frequency: ScheduleFrequency
+
+
+class ScheduleOut(BaseModel):
+    frequency: ScheduleFrequency
+    next_run_at: datetime | None
+    last_run_at: datetime | None
+
+
+# ----------------------------------------------------------------------------- notifications
+
+NotifySeverity = Literal["critical", "warning", "info"]
+NotifyMode = Literal["instant", "digest"]
+
+
+class ChannelIn(BaseModel):
+    kind: Literal["slack"] = "slack"
+    name: str = Field(min_length=1, max_length=80)
+    webhook_url: SecretStr
+    min_severity: NotifySeverity = "warning"
+    mode: NotifyMode = "instant"
+
+
+class ChannelUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    webhook_url: SecretStr | None = None
+    min_severity: NotifySeverity | None = None
+    mode: NotifyMode | None = None
+    enabled: bool | None = None
+
+
+class ChannelOut(Schema):
+    """Never carries the webhook URL: only ``secret_hint``, its last characters."""
+
+    id: uuid.UUID
+    kind: str
+    name: str
+    secret_hint: str
+    min_severity: NotifySeverity
+    mode: NotifyMode
+    enabled: bool
+    last_delivered_at: datetime | None
+    last_error: str | None
+    last_error_at: datetime | None
+    created_at: datetime
+
+
+class ChannelTestOut(BaseModel):
+    ok: bool
+    error: str | None = None

@@ -35,6 +35,7 @@ class Request:
     tools: tuple[ToolSpec, ...]
     output_schema: dict[str, Any] | None
     effort: Effort
+    max_tokens: int = 64_000
 
 
 @dataclass
@@ -55,7 +56,7 @@ class ScriptedProvider:
         max_tokens: int = 64_000,
         on_text: TextCallback | None = None,
     ) -> LLMResponse:
-        request = Request(system, tuple(turns), tuple(tools), output_schema, effort)
+        request = Request(system, tuple(turns), tuple(tools), output_schema, effort, max_tokens)
         self.requests.append(request)
         if not self.script:
             raise LLMError("ScriptedProvider ran out of replies")

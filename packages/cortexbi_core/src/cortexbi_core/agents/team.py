@@ -15,6 +15,10 @@ set, the lead's context holds compact reports instead of raw query output,
 and the analyst and chart work run in parallel. The trade-off is more model
 calls per question; the single agent (:mod:`.chat`) stays available.
 
+Each agent can run on its own model (``TeamAgent.providers``, keyed by agent
+name): a strong model for the lead, cheaper ones for focused specialist work.
+On providers with per-model rate limits this also spreads the load.
+
 Every UI event a specialist produces (SQL, results, charts, tool errors) is
 forwarded with an ``agent`` field, and ``agent`` events mark the start and end
 of each delegation, so the frontend can show who did what.
@@ -22,7 +26,7 @@ of each delegation, so the frontend can show who did what.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,7 +38,9 @@ from .llm import Effort, LLMProvider, ToolCall, ToolResult, ToolSpec, Turn, Usag
 from .loop import run_tool_loop
 from .sql import Sandbox
 from .toolkit import Artifacts, EventSink, Toolkit, ToolRunner
+from .trace import Trace
 
+LEAD_MAX_TOKENS = 4096  # the lead writes the final answer: the longest reply in a turn
 LEAD_MAX_STEPS = 6
 SPECIALIST_MAX_STEPS = 6
 
@@ -47,7 +53,10 @@ class Specialist:
     title: str
     tools: frozenset[str]
     prompt: str
-    effort: Effort = "medium"
+    effort: Effort = "low"  # focused, tool-driven work: deep reasoning buys little and costs most tokens
+    # Reply cap per call. Measured replies are a few hundred tokens; providers with a per-minute
+    # token limit (Groq) count this reservation, so a 64k default would block the next call.
+    max_tokens: int = 3072
 
 
 ANALYST = Specialist(
@@ -82,9 +91,14 @@ LEAD_PROMPT = f"""You are the lead analyst of CortexBI's analytics team. You ans
 ONE dataset (the DuckDB table `data`) by delegating to your specialists, then writing the answer.
 - ask_data_analyst: any number, comparison, ranking, trend or finding. Give it a precise task.
 - ask_chart_designer: when a chart would make the answer clearer. Say what to plot.
-- When both are needed, call them in the same turn; they work in parallel.
+- Decide in your first turn whether a chart would help. If it would, call ask_data_analyst AND
+  ask_chart_designer in that same turn; they work in parallel. Avoid a second round of delegation
+  unless a report is missing something essential.
+- Because they work in parallel, give both the same exact definition: the metric, the periods being
+  compared (with dates), filters and grouping. The chart must show the same numbers you will report.
 - Split a broad question into a few focused tasks rather than one vague one.
 - Only state numbers that appear in your specialists' reports. Never compute or guess numbers yourself.
+- Charts appear next to your answer automatically. Never write image links or markdown images.
 - If the data cannot answer the question, say so plainly and suggest what data would.
 - Write for a business reader: lead with the answer, then the supporting numbers; describe
   correlations as associations. Do not mention your specialists or tools in the answer.
@@ -118,6 +132,7 @@ class _Run:
     provider: LLMProvider
     toolkit: Toolkit
     emit: EventSink
+    providers: Mapping[str, LLMProvider] = field(default_factory=dict)
     artifacts: Artifacts = field(default_factory=Artifacts)
     usage: Usage = field(default_factory=Usage)
     delegations: int = 0
@@ -131,12 +146,15 @@ class _Run:
         self.delegations += 1
 
         async def tagged(kind: str, payload: dict[str, Any]) -> None:
-            await self.emit(kind, {**payload, "agent": specialist.name})
+            # Tagged in place: the stored query/chart keeps its author, and stays the same object
+            # as the streamed event (the API matches the two by identity to save the activity order).
+            payload["agent"] = specialist.name
+            await self.emit(kind, payload)
 
         await self.emit("agent", {"agent": specialist.name, "status": "started", "task": task})
         runner = ToolRunner(self.toolkit, specialist.tools, tagged)
         outcome = await run_tool_loop(
-            self.provider,
+            self.providers.get(specialist.name, self.provider),
             system=f"{specialist.prompt}\n\n{self.toolkit.schema_prompt()}",
             history=(),
             message=task,
@@ -144,6 +162,7 @@ class _Run:
             run_tool=runner,
             max_steps=SPECIALIST_MAX_STEPS,
             effort=specialist.effort,
+            max_tokens=specialist.max_tokens,
         )
         self.usage = self.usage + outcome.usage
         self.artifacts.extend(runner.artifacts)
@@ -170,10 +189,25 @@ class TeamAgent:
     semantic_model: SemanticModel | None = None
     row_count: int | None = None
     specialists: tuple[Specialist, ...] = SPECIALISTS
+    providers: Mapping[str, LLMProvider] = field(default_factory=dict)  # per specialist; default: provider
+
+    @property
+    def models(self) -> list[str]:
+        """Every model this team can call, lead first."""
+        names = [
+            self.provider.model,
+            *(self.providers.get(s.name, self.provider).model for s in self.specialists),
+        ]
+        return list(dict.fromkeys(names))
 
     async def answer(self, history: Sequence[Turn], question: str, emit: EventSink) -> ChatOutcome:
         toolkit = Toolkit(self.sandbox, self.facts, self.semantic_model, self.row_count)
-        run = _Run(self.provider, toolkit, emit)
+        trace = Trace()
+        lead = trace.wrap(self.provider, "lead")
+        specialists = {
+            s.name: trace.wrap(self.providers.get(s.name, self.provider), s.name) for s in self.specialists
+        }
+        run = _Run(lead, toolkit, emit, specialists)
         by_tool = {f"ask_{s.name}": s for s in self.specialists}
 
         async def route(call: ToolCall) -> ToolResult:
@@ -186,7 +220,7 @@ class TeamAgent:
             await emit("text", {"delta": delta})
 
         outcome = await run_tool_loop(
-            self.provider,
+            lead,
             system=f"{LEAD_PROMPT}\n\n{toolkit.schema_prompt()}",
             history=history,
             message=question,
@@ -195,12 +229,13 @@ class TeamAgent:
             max_steps=LEAD_MAX_STEPS,
             on_text=on_text,
             parallel_tools=True,
+            max_tokens=LEAD_MAX_TOKENS,
         )
         usage = outcome.usage + run.usage
         if outcome.error is not None:
             await emit("error", {"message": outcome.error})
-            return ChatOutcome(outcome.error, outcome.new_turns, run.artifacts, usage, stopped_early=True)
+            return ChatOutcome(outcome.error, outcome.new_turns, run.artifacts, usage, True, trace.as_tuple())
         if outcome.stopped_early:
             await emit("text", {"delta": STOPPED_NOTE})
-            return ChatOutcome(STOPPED_NOTE, outcome.new_turns, run.artifacts, usage, stopped_early=True)
-        return ChatOutcome(outcome.text, outcome.new_turns, run.artifacts, usage)
+            return ChatOutcome(STOPPED_NOTE, outcome.new_turns, run.artifacts, usage, True, trace.as_tuple())
+        return ChatOutcome(outcome.text, outcome.new_turns, run.artifacts, usage, trace=trace.as_tuple())

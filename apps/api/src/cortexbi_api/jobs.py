@@ -18,14 +18,18 @@ from typing import Any, ClassVar
 import anyio
 import structlog
 from anyio import from_thread
+from arq import cron
 from arq.connections import RedisSettings
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cortexbi_core.agents.llm import Usage
-from cortexbi_core.agents.narrative import Narrative, template_narrative, write_narrative
+from cortexbi_core.agents.narrative import PROVIDER_ERROR, Narrative, template_narrative, write_narrative
+from cortexbi_core.agents.trace import Trace
 from cortexbi_core.analytics import AnalysisOptions, analyze
 from cortexbi_core.analytics.models import AnalysisResult, SemanticModel
 
+from . import notify
+from .alerting import record_alerts, run_due_schedules
 from .db import set_tenant
 from .events import emit
 from .ingest import load_parquet, normalise, read_frame
@@ -137,6 +141,21 @@ async def run_analysis(ctx: dict[str, Any], *, workspace_id: str, run_id: str) -
 
         run.result = result.model_dump(mode="json")
         await session.commit()
+        try:
+            raised = await record_alerts(session, run, result)
+        except Exception:  # alerts are a bonus: never fail the analysis over them
+            await session.rollback()
+            log.error("alerts.failed", run_id=run_id, error=traceback.format_exc())
+        else:
+            if raised:
+                noun = "alert" if len(raised) == 1 else "alerts"
+                await event(
+                    "progress", f"Raised {len(raised)} new {noun}", {"stage": "alerts", "alerts": len(raised)}
+                )
+                if await notify.has_instant_channels(session):
+                    await services.queue.enqueue(
+                        "deliver_alerts", workspace_id=workspace_id, alert_ids=[str(i) for i in raised]
+                    )
         await finalize(session, services, run, result, event)
 
 
@@ -144,12 +163,19 @@ EventFn = Callable[[str, str, dict[str, Any] | None], Awaitable[None]]
 HIGH_ANOMALY_RATE = 0.05
 
 
-def review_reason(policy: ReviewPolicy, narrative: Narrative, result: AnalysisResult) -> str | None:
+def review_reason(  # noqa: PLR0911 - one return per reason, in priority order
+    policy: ReviewPolicy, narrative: Narrative, result: AnalysisResult
+) -> str | None:
     """Why a person must approve this run, or None to publish it directly."""
     if policy is ReviewPolicy.NEVER:
         return None
     if policy is ReviewPolicy.ALWAYS:
         return "This workspace requires review of every analysis."
+    if any(v.startswith(PROVIDER_ERROR) for v in narrative.grounding_violations):
+        return (
+            "The AI summary couldn't be generated (the AI provider returned an error); "
+            "a template summary was used instead."
+        )
     if narrative.grounding_violations:
         return "The AI narrative failed its grounding check; a template summary was used instead."
     if narrative.review.needs_human_review or narrative.review.confidence == "low":
@@ -170,15 +196,22 @@ async def finalize(
 ) -> None:
     """Write the narrative, account for its cost, then publish or pause for review."""
     await event("progress", "Writing the executive summary", {"stage": "narrative"})
-    if services.llm is not None:
-        outcome = await write_narrative(services.llm, result, feedback=feedback)
+    writer = services.llm_for("narrative")
+    trace = Trace()
+    if writer is not None:
+        outcome = await write_narrative(trace.wrap(writer, "narrative"), result, feedback=feedback)
         narrative, usage = outcome.narrative, outcome.usage
     else:
         narrative, usage = template_narrative(result), Usage()
 
     run.result = {**(run.result or {}), "narrative": narrative.model_dump(mode="json")}
     total = Usage(**{k: v for k, v in (run.llm_usage or {}).items() if k in Usage.__slots__}) + usage
-    run.llm_usage = {**total.as_dict(), "model": services.llm.model if services.llm else None}
+    previous = (run.llm_usage or {}).get("trace") or []  # a revision adds to the first summary's calls
+    run.llm_usage = {
+        **total.as_dict(),
+        "model": writer.model if writer else None,
+        "trace": [*previous, *trace.as_list()],
+    }
 
     workspace = await session.get(Workspace, run.workspace_id)
     policy = ReviewPolicy(workspace.review_policy) if workspace else ReviewPolicy.AUTO
@@ -226,6 +259,24 @@ async def revise_narrative(ctx: dict[str, Any], *, workspace_id: str, run_id: st
             await event("review_required", run.review_reason, None)
 
 
+async def scheduled_analyses(ctx: dict[str, Any]) -> None:
+    """Cron: queue an analysis for every dataset whose schedule is due."""
+    queued = await run_due_schedules(_services(ctx))
+    if queued:
+        log.info("schedules.queued", count=queued)
+
+
+async def deliver_alerts(ctx: dict[str, Any], *, workspace_id: str, alert_ids: list[str]) -> None:
+    """Post new alerts to the workspace's instant notification channels (Slack)."""
+    await notify.deliver_alerts(_services(ctx), uuid.UUID(workspace_id), [uuid.UUID(i) for i in alert_ids])
+
+
+async def daily_digests(ctx: dict[str, Any]) -> None:
+    sent = await notify.send_digests(_services(ctx))
+    if sent:
+        log.info("digests.sent", count=sent)
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     ctx["services"] = await build_services(get_settings())
 
@@ -235,7 +286,11 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [ingest_dataset, run_analysis, revise_narrative]
+    functions: ClassVar[list[Any]] = [ingest_dataset, run_analysis, revise_narrative, deliver_alerts]
+    cron_jobs: ClassVar[list[Any]] = [
+        cron(scheduled_analyses, minute={0, 15, 30, 45}, run_at_startup=True),
+        cron(daily_digests, hour=8, minute=0),  # 08:00 UTC
+    ]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

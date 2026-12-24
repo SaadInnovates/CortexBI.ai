@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from .. import audit
+from ..ai_usage import ensure_within_budget
 from ..db import set_tenant
 from ..deps import EditorCtx, ServicesDep, ViewerCtx, WorkspaceContext, client_ip
 from ..errors import Conflict, NotFound
@@ -41,6 +42,7 @@ async def create_run(body: RunIn, request: Request, ctx: EditorCtx, services: Se
     version = await latest_version(ctx, body.dataset_id)
     if version is None or version.status != DatasetStatus.READY:
         raise Conflict("The dataset is not ready for analysis yet")
+    await ensure_within_budget(ctx.session, ctx.workspace_id)
     run = AnalysisRun(
         workspace_id=ctx.workspace_id,
         dataset_id=body.dataset_id,
@@ -166,8 +168,10 @@ async def stream_events(
             payload = serialize(event)
             last = payload["seq"]
             yield _sse(payload)
-            if payload["type"] in TERMINAL_EVENTS:
-                return
+        # A run can pause (review_required) and resume, so only the latest event decides
+        # whether the timeline has ended; earlier pauses are just history.
+        if replay and replay[-1].type in TERMINAL_EVENTS:
+            return
 
         idle = 0.0
         while True:
@@ -205,5 +209,6 @@ async def run_events(
     return StreamingResponse(
         stream_events(services, ctx.workspace_id, run_id, last_event_id or 0, request),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        # no-transform stops proxies (and Next.js's gzip) from buffering the stream until it ends.
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
