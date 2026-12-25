@@ -5,6 +5,7 @@ import { Findings } from "@/components/run/findings";
 import { NarrativeView } from "@/components/run/narrative";
 import { Progress, STAGE_COUNT, stageOf } from "@/components/run/progress";
 import { Flow, TrendScan } from "@/components/three";
+import { EmailReport, ReportActions } from "@/components/run/report";
 import { ReviewPanel } from "@/components/run/review";
 import { Notice, PageHeader, Spinner } from "@/components/ui";
 import { ago } from "@/lib/format";
@@ -14,6 +15,7 @@ import type { AnalysisResult } from "@/lib/types";
 import { useRunEvents } from "@/lib/use-run-events";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useState } from "react";
 
 export default function RunPage() {
   const { ws, runId } = useParams<{ ws: string; runId: string }>();
@@ -22,6 +24,7 @@ export default function RunPage() {
   const { data: workspace } = useWorkspace(ws);
   const active = run?.status === "queued" || run?.status === "running";
   const { events, connectionLost } = useRunEvents(ws, runId, active);
+  const [emailing, setEmailing] = useState(false);
 
   if (isPending) return <Spinner label="Loading the analysis" />;
   if (error || !run) return <Notice>We couldn&rsquo;t find this analysis.</Notice>;
@@ -41,8 +44,15 @@ export default function RunPage() {
         <PageHeader title="Analysis">
           <StatusLabel run={run.status} />
           <span className="text-sm text-dim">Started {ago(run.created_at)}</span>
+          {run.status === "succeeded" && (
+            <ReportActions workspaceId={ws} runId={runId} emailing={emailing} onEmail={() => setEmailing((v) => !v)} />
+          )}
         </PageHeader>
       </div>
+
+      {emailing && run.status === "succeeded" && (
+        <EmailReport workspaceId={ws} runId={runId} onClose={() => setEmailing(false)} />
+      )}
 
       {active && (
         <section aria-labelledby="progress" className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">

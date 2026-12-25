@@ -1,5 +1,6 @@
 "use client";
 
+import { MemberPicker } from "@/components/app/member-picker";
 import { Button, Field, Notice, PageHeader, Spinner, useFieldId } from "@/components/ui";
 import type { Channel } from "@/lib/api/client";
 import { ago } from "@/lib/format";
@@ -9,7 +10,6 @@ import {
   useCreateChannel,
   useDeleteChannel,
   useMe,
-  useMembers,
   useRotateSigningSecret,
   useTestChannel,
   useUpdateChannel,
@@ -110,55 +110,6 @@ function Choice<T extends string>({
           </label>
         ))}
       </div>
-    </fieldset>
-  );
-}
-
-function Recipients({
-  workspaceId,
-  value,
-  onChange,
-}: {
-  workspaceId: string;
-  value: string[];
-  onChange: (value: string[]) => void;
-}) {
-  const { data: members, isPending } = useMembers(workspaceId);
-  const id = useFieldId("recipient");
-  if (isPending) return <Spinner label="Loading members" />;
-  return (
-    <fieldset className="grid gap-2">
-      <legend className="mb-1.5 text-sm text-mist">Send to</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {members?.map((m) => {
-          const email = m.email.toLowerCase();
-          const checked = value.includes(email);
-          return (
-            <label
-              key={m.user_id}
-              htmlFor={`${id}-${m.user_id}`}
-              className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm has-focus-visible:outline-2 has-focus-visible:outline-signal ${
-                checked ? "border-signal bg-signal/5" : "border-line-strong hover:border-mist"
-              }`}
-            >
-              <input
-                id={`${id}-${m.user_id}`}
-                type="checkbox"
-                checked={checked}
-                onChange={() => onChange(checked ? value.filter((v) => v !== email) : [...value, email])}
-                className="accent-signal"
-              />
-              <span className="min-w-0">
-                <span className="block truncate text-frost">{m.name}</span>
-                <span className="block truncate text-xs text-dim">{m.email}</span>
-              </span>
-            </label>
-          );
-        })}
-      </div>
-      <p className="text-xs text-dim">
-        Alert emails go only to members of this workspace. Anyone you remove from the team stops getting them.
-      </p>
     </fieldset>
   );
 }
@@ -305,7 +256,14 @@ function ChannelForm({
           />
         )}
       </div>
-      {email && <Recipients workspaceId={workspaceId} value={recipients} onChange={setRecipients} />}
+      {email && (
+        <MemberPicker
+          workspaceId={workspaceId}
+          value={recipients}
+          onChange={setRecipients}
+          note="Alert emails go only to members of this workspace. Anyone you remove from the team stops getting them."
+        />
+      )}
       <Choice legend="Which alerts" name="severity" options={SEVERITIES} value={severity} onChange={setSeverity} />
       <Choice legend="When" name="mode" options={MODES} value={mode} onChange={setMode} />
       {error && <Notice>{error.message}</Notice>}

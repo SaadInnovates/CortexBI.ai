@@ -120,6 +120,7 @@ async def test_schedules_queue_runs_and_respect_the_budget(
         "frequency": "off",
         "next_run_at": None,
         "last_run_at": None,
+        "report_recipients": [],
     }
 
 

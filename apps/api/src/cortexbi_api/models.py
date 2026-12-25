@@ -371,6 +371,10 @@ class AnalysisSchedule(Base):
     next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+    # Members' emails; each finished scheduled run emails them its report (as a PDF).
+    report_recipients: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default="[]", nullable=False
+    )
 
 
 class AiCall(IdMixin, Base):

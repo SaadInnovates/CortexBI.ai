@@ -982,6 +982,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/runs/{run_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Report
+         * @description The run's report as a PDF, a standalone HTML page or Markdown, as a download.
+         */
+        get: operations["download_report_api_v1_workspaces__workspace_id__runs__run_id__report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/runs/{run_id}/report/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email Report
+         * @description Email the report (PDF attached) to members of the workspace. Anyone who can read it may share it.
+         */
+        post: operations["email_report_api_v1_workspaces__workspace_id__runs__run_id__report_email_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/runs/{run_id}/review": {
         parameters: {
             query?: never;
@@ -1938,6 +1978,16 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** ReportEmailIn */
+        ReportEmailIn: {
+            /** Recipients */
+            recipients: string[];
+        };
+        /** ReportEmailOut */
+        ReportEmailOut: {
+            /** Queued */
+            queued: number;
+        };
         /** RestConfig */
         RestConfig: {
             /**
@@ -2150,6 +2200,8 @@ export interface components {
              * @enum {string}
              */
             frequency: "off" | "daily" | "weekly";
+            /** Report Recipients */
+            report_recipients?: string[] | null;
         };
         /** ScheduleOut */
         ScheduleOut: {
@@ -2162,6 +2214,8 @@ export interface components {
             last_run_at: string | null;
             /** Next Run At */
             next_run_at: string | null;
+            /** Report Recipients */
+            report_recipients?: string[];
         };
         /**
          * SemanticModel
@@ -4812,6 +4866,78 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_report_api_v1_workspaces__workspace_id__runs__run_id__report_get: {
+        parameters: {
+            query?: {
+                format?: "pdf" | "html" | "md";
+            };
+            header?: never;
+            path: {
+                run_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                    "text/html; charset=utf-8": unknown;
+                    "text/markdown; charset=utf-8": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    email_report_api_v1_workspaces__workspace_id__runs__run_id__report_email_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportEmailIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportEmailOut"];
+                };
             };
             /** @description Validation Error */
             422: {

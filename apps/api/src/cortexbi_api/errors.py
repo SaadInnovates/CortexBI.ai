@@ -68,6 +68,10 @@ class RateLimited(AppError):
     status, code, title = 429, "rate_limited", "Too many requests"
 
 
+class InvalidRecipientsProblem(AppError):
+    status, code, title = 422, "invalid_recipients", "Invalid recipients"
+
+
 def problem(status: int, code: str, title: str, detail: str, request: Request, **extra: Any) -> JSONResponse:
     body = {
         "type": f"https://cortexbi.dev/problems/{code}",

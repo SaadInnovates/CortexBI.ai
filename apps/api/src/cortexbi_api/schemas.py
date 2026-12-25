@@ -478,12 +478,33 @@ class ReadAllOut(BaseModel):
 
 class ScheduleIn(BaseModel):
     frequency: ScheduleFrequency
+    # Members to email each scheduled run's report to; None keeps the current list, [] clears it.
+    report_recipients: list[EmailStr] | None = Field(default=None, max_length=20)
+
+    @field_validator("report_recipients")
+    @classmethod
+    def _lower(cls, value: list[str] | None) -> list[str] | None:
+        return _lower_all(value)
 
 
 class ScheduleOut(BaseModel):
     frequency: ScheduleFrequency
     next_run_at: datetime | None
     last_run_at: datetime | None
+    report_recipients: list[str] = Field(default_factory=list)
+
+
+class ReportEmailIn(BaseModel):
+    recipients: list[EmailStr] = Field(min_length=1, max_length=20)
+
+    @field_validator("recipients")
+    @classmethod
+    def _lower(cls, value: list[str]) -> list[str]:
+        return _lower_all(value) or []
+
+
+class ReportEmailOut(BaseModel):
+    queued: int
 
 
 # ----------------------------------------------------------------------------- notifications

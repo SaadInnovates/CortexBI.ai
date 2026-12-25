@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Header, Request, status
+from fastapi import APIRouter, Header, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
@@ -19,7 +19,11 @@ from ..deps import EditorCtx, ServicesDep, ViewerCtx, WorkspaceContext, client_i
 from ..errors import Conflict, NotFound
 from ..events import TERMINAL_EVENTS, channel, emit, serialize
 from ..models import AnalysisRun, DatasetStatus, RunEvent, RunStatus
-from ..schemas import ReviewIn, RunDetail, RunIn, RunOut
+from ..notify import require_members
+from ..ratelimit import enforce
+from ..reports import MEDIA_TYPES, Format, load_report, render
+from ..reports.delivery import queue_scheduled_report
+from ..schemas import ReportEmailIn, ReportEmailOut, ReviewIn, RunDetail, RunIn, RunOut
 from ..services import Services
 from .datasets import _get_dataset, latest_version
 
@@ -104,6 +108,7 @@ async def review_run(
             message="Approved by reviewer",
             data={"reviewer": str(ctx.user.id)},
         )
+        await queue_scheduled_report(ctx.session, services, run)
     else:
         run.status = RunStatus.RUNNING
         await ctx.session.commit()
@@ -136,6 +141,89 @@ async def list_runs(ctx: ViewerCtx, dataset_id: uuid.UUID | None = None, limit: 
 @router.get("/{run_id}")
 async def get_run(run_id: uuid.UUID, ctx: ViewerCtx) -> RunDetail:
     return RunDetail.model_validate(await _get_run(ctx, run_id))
+
+
+# The HTML report is a whole page served from the API's origin: no scripts, no outside requests.
+REPORT_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+)
+REPORT_EMAILS_PER_HOUR = 20
+
+
+async def _finished(ctx: WorkspaceContext, run_id: uuid.UUID) -> AnalysisRun:
+    """A run whose report may leave the app: finished, and approved if it needed a review."""
+    run = await _get_run(ctx, run_id)
+    if RunStatus(run.status) is not RunStatus.SUCCEEDED or not run.result:
+        raise Conflict(f"The run is {run.status}: a report is ready once the analysis has finished")
+    return run
+
+
+@router.get(
+    "/{run_id}/report",
+    response_class=Response,
+    responses={200: {"content": {media: {} for media in MEDIA_TYPES.values()}}},
+)
+async def download_report(
+    run_id: uuid.UUID,
+    request: Request,
+    ctx: ViewerCtx,
+    services: ServicesDep,
+    format: Annotated[Format, Query()] = "pdf",
+) -> Response:
+    """The run's report as a PDF, a standalone HTML page or Markdown, as a download."""
+    run = await _finished(ctx, run_id)
+    report = await load_report(ctx.session, services.settings, run)
+    body = await render(report, format)
+    audit.record(
+        ctx.session,
+        "run.report.download",
+        actor_id=ctx.user.id,
+        workspace_id=ctx.workspace_id,
+        target_type="run",
+        target_id=run.id,
+        ip=client_ip(request),
+        format=format,
+    )
+    await ctx.session.commit()
+    headers = {
+        "Content-Disposition": f'attachment; filename="{report.filename_stem}.{format}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if format == "html":
+        headers["Content-Security-Policy"] = REPORT_CSP
+    return Response(body, media_type=MEDIA_TYPES[format], headers=headers)
+
+
+@router.post("/{run_id}/report/email", status_code=status.HTTP_202_ACCEPTED)
+async def email_report(
+    run_id: uuid.UUID, body: ReportEmailIn, request: Request, ctx: ViewerCtx, services: ServicesDep
+) -> ReportEmailOut:
+    """Email the report (PDF attached) to members of the workspace. Anyone who can read it may share it."""
+    run = await _finished(ctx, run_id)
+    await enforce(
+        services.redis, f"report-email:{ctx.user.id}", limit=REPORT_EMAILS_PER_HOUR, window_seconds=3600
+    )
+    recipients = await require_members(ctx.session, ctx.workspace_id, body.recipients, "Report emails")
+    audit.record(
+        ctx.session,
+        "run.report.email",
+        actor_id=ctx.user.id,
+        workspace_id=ctx.workspace_id,
+        target_type="run",
+        target_id=run.id,
+        ip=client_ip(request),
+        recipients=len(recipients),
+    )
+    await ctx.session.commit()
+    await services.queue.enqueue(
+        "email_report",
+        workspace_id=str(ctx.workspace_id),
+        run_id=str(run.id),
+        recipients=recipients,
+        sender_id=str(ctx.user.id),
+    )
+    return ReportEmailOut(queued=len(recipients))
 
 
 def _sse(event: dict[str, Any]) -> str:

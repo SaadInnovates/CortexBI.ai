@@ -37,8 +37,9 @@ from .alerting import queue_scheduled_run, raise_system_alert, record_alerts, ru
 from .db import set_tenant, utcnow
 from .events import emit
 from .ingest import load_parquet, normalise, read_frame
-from .mail import Email
+from .mail import Attachment, Email
 from .models import AnalysisRun, DatasetStatus, DatasetVersion, ReviewPolicy, RunStatus, Workspace
+from .reports.delivery import queue_scheduled_report, send_report
 from .services import Services, build_services
 from .settings import get_settings
 
@@ -229,6 +230,7 @@ async def run_analysis(ctx: dict[str, Any], *, workspace_id: str, run_id: str) -
                         "deliver_alerts", workspace_id=workspace_id, alert_ids=[str(i) for i in raised]
                     )
         await finalize(session, services, run, result, event)
+        await queue_scheduled_report(session, services, run)  # a run held for review waits for approval
 
 
 EventFn = Callable[[str, str, dict[str, Any] | None], Awaitable[None]]
@@ -342,12 +344,22 @@ EMAIL_ATTEMPTS = 4
 
 
 async def send_email(
-    ctx: dict[str, Any], *, to: str, subject: str, text: str, html: str | None = None
+    ctx: dict[str, Any],
+    *,
+    to: str,
+    subject: str,
+    text: str,
+    html: str | None = None,
+    attachments: list[tuple[str, str, bytes]] | None = None,
 ) -> None:
-    """Send one message; a mail server that's down or busy gets a few more tries, minutes apart."""
+    """Send one message; a mail server that's down or busy gets a few more tries, minutes apart.
+
+    ``attachments`` are (filename, content type, bytes) tuples, plain data so the queue can carry them.
+    """
     services = _services(ctx)
+    files = tuple(Attachment(name, kind, data) for name, kind, data in attachments or ())
     try:
-        await services.mailer.send(Email(to=to, subject=subject, text=text, html=html))
+        await services.mailer.send(Email(to=to, subject=subject, text=text, html=html, attachments=files))
     except (OSError, smtplib.SMTPException) as error:
         attempt = int(ctx.get("job_try", 1))
         log.warning("email.failed", subject=subject, attempt=attempt, error=str(error))
@@ -355,6 +367,31 @@ async def send_email(
             raise Retry(defer=60 * attempt) from error
         raise
     log.info("email.sent", subject=subject)
+
+
+async def email_report(
+    ctx: dict[str, Any],
+    *,
+    workspace_id: str,
+    run_id: str,
+    recipients: list[str] | None = None,
+    sender_id: str | None = None,
+) -> None:
+    """Email a finished run's report as a PDF: to ``recipients``, or else to its schedule's list."""
+    services = _services(ctx)
+    ws = uuid.UUID(workspace_id)
+    async with services.sessions() as session:
+        await set_tenant(session, ws)
+        run = await session.get(AnalysisRun, uuid.UUID(run_id))
+        if run is None:
+            return
+        await send_report(
+            session,
+            services,
+            run,
+            recipients=recipients,
+            sender_id=uuid.UUID(sender_id) if sender_id else None,
+        )
 
 
 async def deliver_alerts(ctx: dict[str, Any], *, workspace_id: str, alert_ids: list[str]) -> None:
@@ -383,6 +420,7 @@ class WorkerSettings:
         revise_narrative,
         deliver_alerts,
         send_email,
+        email_report,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(scheduled_analyses, minute={0, 15, 30, 45}, run_at_startup=True),

@@ -36,6 +36,7 @@ from cortexbi_core.connectors.net import check_url, safe_transport
 
 from .crypto import SecretUnreadableError, decrypt
 from .db import set_tenant, utcnow
+from .errors import InvalidRecipientsProblem
 from .mail import Email, ListItem, button, email_page, item_list, one_line, paragraph
 from .models import Alert, Dataset, Membership, NotificationChannel, User, Workspace
 from .services import Services
@@ -367,6 +368,24 @@ async def member_recipients(
         )
     )
     return sorted(set(rows))
+
+
+async def require_members(
+    session: AsyncSession, workspace_id: uuid.UUID, wanted: Sequence[str], what: str
+) -> list[str]:
+    """``wanted``, when all are members: CortexBI mails only its own members, never anyone else.
+
+    ``what`` names the mail in the error, e.g. "Alert emails".
+    """
+    if not wanted:
+        raise InvalidRecipientsProblem("Choose at least one member to email")
+    members = await member_recipients(session, workspace_id, wanted)
+    outsiders = sorted({w.lower() for w in wanted} - set(members))
+    if outsiders:
+        raise InvalidRecipientsProblem(
+            f"{what} go only to members of this workspace. Not members: {', '.join(outsiders)}"
+        )
+    return members
 
 
 async def post_slack(

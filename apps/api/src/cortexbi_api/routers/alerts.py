@@ -14,6 +14,7 @@ from ..db import utcnow
 from ..deps import EditorCtx, ViewerCtx, client_ip
 from ..errors import NotFound
 from ..models import Alert, AnalysisSchedule, Dataset
+from ..notify import require_members
 from ..schemas import AlertOut, AlertsOut, ReadAllOut, ScheduleIn, ScheduleOut, UnreadOut
 from .datasets import _get_dataset
 
@@ -92,6 +93,7 @@ def _schedule_out(schedule: AnalysisSchedule | None) -> ScheduleOut:
         frequency="daily" if schedule.frequency == "daily" else "weekly",
         next_run_at=schedule.next_run_at,
         last_run_at=schedule.last_run_at,
+        report_recipients=list(schedule.report_recipients),
     )
 
 
@@ -106,6 +108,11 @@ async def set_schedule(
     dataset_id: uuid.UUID, body: ScheduleIn, request: Request, ctx: EditorCtx
 ) -> ScheduleOut:
     await _get_dataset(ctx, dataset_id)
+    recipients = (
+        await require_members(ctx.session, ctx.workspace_id, body.report_recipients, "Report emails")
+        if body.report_recipients
+        else body.report_recipients  # None keeps the list, [] clears it
+    )
     schedule = await ctx.session.get(AnalysisSchedule, dataset_id)
     if body.frequency == "off":
         if schedule is not None:
@@ -118,11 +125,14 @@ async def set_schedule(
             frequency=body.frequency,
             next_run_at=utcnow() + FREQUENCIES[body.frequency],
             created_by=ctx.user.id,
+            report_recipients=[],
         )
         ctx.session.add(schedule)
     elif schedule.frequency != body.frequency:
         schedule.frequency = body.frequency
         schedule.next_run_at = (schedule.last_run_at or utcnow()) + FREQUENCIES[body.frequency]
+    if schedule is not None and recipients is not None:
+        schedule.report_recipients = recipients
     audit.record(
         ctx.session,
         "dataset.schedule_set",
@@ -132,6 +142,7 @@ async def set_schedule(
         target_id=dataset_id,
         ip=client_ip(request),
         frequency=body.frequency,
+        report_recipients=len(schedule.report_recipients) if schedule else 0,
     )
     await ctx.session.commit()
     return _schedule_out(schedule)

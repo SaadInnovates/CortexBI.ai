@@ -107,6 +107,7 @@ async def services(migrated: None, settings: Settings) -> AsyncIterator[Services
             "revise_narrative": jobs.revise_narrative,
             "deliver_alerts": jobs.deliver_alerts,
             "send_email": jobs.send_email,
+            "email_report": jobs.email_report,
         }
     )
     built = await build_services(settings, queue=queue)

@@ -474,17 +474,59 @@ export function useSchedule(workspaceId: string, datasetId: string) {
   });
 }
 
+export type Frequency = "off" | "daily" | "weekly";
+
+/** Change how often the dataset is re-analysed, and (optionally) who gets each report by email. */
 export function useSetSchedule(workspaceId: string, datasetId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (frequency: "off" | "daily" | "weekly") =>
+    mutationFn: async ({ frequency, reportRecipients }: { frequency: Frequency; reportRecipients?: string[] }) =>
       unwrap(
         await api.PUT("/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/schedule", {
           params: { path: { workspace_id: workspaceId, dataset_id: datasetId } },
-          body: { frequency },
+          body: { frequency, report_recipients: reportRecipients },
         }),
       ),
     onSuccess: (data) => client.setQueryData(keys.schedule(workspaceId, datasetId), data),
+  });
+}
+
+// ---------------------------------------------------------------- reports
+
+export type ReportFormat = "pdf" | "html" | "md";
+
+/** Fetch a run's report and save it with the server's file name. */
+export function useDownloadReport(workspaceId: string, runId: string) {
+  return useMutation({
+    mutationFn: async (format: ReportFormat) => {
+      const response = await apiFetch(
+        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/runs/${encodeURIComponent(runId)}/report?format=${format}`,
+      );
+      if (!response.ok) {
+        throw new Error(problemMessage(await response.json().catch(() => null), "The report couldn't be made. Try again."));
+      }
+      const name =
+        /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? `report.${format}`;
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      return name;
+    },
+  });
+}
+
+export function useEmailReport(workspaceId: string, runId: string) {
+  return useMutation({
+    mutationFn: async (recipients: string[]) =>
+      unwrap(
+        await api.POST("/api/v1/workspaces/{workspace_id}/runs/{run_id}/report/email", {
+          params: { path: { workspace_id: workspaceId, run_id: runId } },
+          body: { recipients },
+        }),
+      ),
   });
 }
 

@@ -25,11 +25,19 @@ SMTP_TIMEOUT_SECONDS = 20
 
 
 @dataclass(frozen=True)
+class Attachment:
+    filename: str
+    content_type: str  # e.g. "application/pdf"
+    data: bytes
+
+
+@dataclass(frozen=True)
 class Email:
     to: str
     subject: str
     text: str
     html: str | None = None
+    attachments: tuple[Attachment, ...] = ()
 
 
 class Mailer(Protocol):
@@ -57,6 +65,9 @@ class SmtpMailer:
         message.set_content(email.text)
         if email.html is not None:
             message.add_alternative(email.html, subtype="html")
+        for item in email.attachments:
+            maintype, _, subtype = item.content_type.partition("/")
+            message.add_attachment(item.data, maintype=maintype, subtype=subtype, filename=item.filename)
         return message
 
     def _send_sync(self, message: EmailMessage) -> None:

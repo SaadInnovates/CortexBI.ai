@@ -20,8 +20,8 @@ from ..notify import (
     check_slack_url,
     check_webhook_url,
     deliver,
-    member_recipients,
     new_signing_secret,
+    require_members,
 )
 from ..ratelimit import enforce
 from ..schemas import ChannelIn, ChannelOptions, ChannelOut, ChannelTestOut, ChannelUpdate
@@ -35,10 +35,6 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/notifications", tags=["not
 
 class InvalidWebhookProblem(AppError):  # noqa: N818 - a problem document, named like the others
     status, code, title = 422, "invalid_webhook", "Invalid webhook URL"
-
-
-class InvalidRecipientsProblem(AppError):  # noqa: N818 - a problem document, named like the others
-    status, code, title = 422, "invalid_recipients", "Invalid recipients"
 
 
 def _url(kind: str, url: str, settings: Settings) -> str:
@@ -58,15 +54,7 @@ def _set_url(channel: NotificationChannel, url: str, settings: Settings) -> None
 
 async def _recipients(ctx: AdminCtx, wanted: list[str] | None) -> list[str]:
     """Email goes only to members, so a channel can't be used to mail anyone else."""
-    if not wanted:
-        raise InvalidRecipientsProblem("Choose at least one member to email")
-    members = await member_recipients(ctx.session, ctx.workspace_id, wanted)
-    outsiders = sorted(set(wanted) - set(members))
-    if outsiders:
-        raise InvalidRecipientsProblem(
-            f"Alert emails go only to members of this workspace. Not members: {', '.join(outsiders)}"
-        )
-    return members
+    return await require_members(ctx.session, ctx.workspace_id, wanted or [], "Alert emails")
 
 
 def _out(channel: NotificationChannel, *, signing_secret: str | None = None) -> ChannelOut:
