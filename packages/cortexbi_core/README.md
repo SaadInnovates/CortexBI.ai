@@ -25,7 +25,7 @@ result.facts  # every number, with a stable citable ID, e.g. "trend.revenue.tota
 
 ## Measured against the legacy engine
 
-The synthetic datasets in `cortexbi_core.datasets` seed known anomalies. `tests/characterization` pins the legacy output, and `test_v2_beats_legacy.py` enforces the comparison.
+The synthetic datasets in `cortexbi_core.datasets` seed known anomalies. `tests/characterization/snapshots/anomaly_recall.json` records what the legacy engine found, and `test_v2_beats_legacy.py` enforces the comparison. The old Streamlit app was removed once v2 reached parity; it is in git history.
 
 | Dataset | Legacy: flagged / seeded found | v2: flagged / seeded found |
 |---|---|---|

@@ -27,8 +27,6 @@ jobs:
         run: uv run mypy packages apps/api/src tests
       - name: Tests (core + characterization)
         run: uv run pytest packages tests --cov --cov-report=xml
-      - name: Legacy regression tests
-        run: uv run pytest legacy/tests
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,0 +1,34 @@
+{
+  "_about": "Frozen output of the legacy Streamlit engine (abia.analysis) on sample_sales.csv, kept after legacy/ was removed so the parity tests still run.",
+  "unit_economics": {
+    "Average revenue per record": 43142.8571,
+    "Average cost per record": 26721.4286,
+    "Average gross profit per record": 16421.4286,
+    "Revenue per unit": 1330.3965,
+    "Cost per unit": 824.0088,
+    "Gross margin percent": 38.06
+  },
+  "targets": {
+    "revenue": 500000,
+    "units": 300,
+    "rows": 13,
+    "nonexistent": 5
+  },
+  "target_tracking": {
+    "revenue": {
+      "actual_value": 604000.0,
+      "variance_pct": 20.8,
+      "status": "above_target"
+    },
+    "units": {
+      "actual_value": 454.0,
+      "variance_pct": 51.33,
+      "status": "above_target"
+    },
+    "rows": {
+      "actual_value": 14.0,
+      "variance_pct": 7.69,
+      "status": "above_target"
+    }
+  }
+}

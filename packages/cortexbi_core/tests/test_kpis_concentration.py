@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import ClassVar
 
@@ -9,8 +10,6 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from abia.analysis import _build_target_tracking, _build_unit_economics
-from abia.analysis import prepare_dataframe as legacy_prepare
 from cortexbi_core.analytics.concentration import concentration, normalized_hhi
 from cortexbi_core.analytics.engine import AnalyticsEngine
 from cortexbi_core.analytics.kpis import headline_kpis, track_targets, unit_economics
@@ -18,7 +17,10 @@ from cortexbi_core.analytics.models import MetricSpec, SemanticModel, TargetStat
 from cortexbi_core.analytics.profiling import prepare
 from cortexbi_core.analytics.semantics import infer_semantic_model
 
-SAMPLE = Path(__file__).resolve().parents[3] / "legacy" / "data" / "sample_sales.csv"
+DATA = Path(__file__).parent / "data"
+SAMPLE = DATA / "sample_sales.csv"
+# What the legacy engine produced on SAMPLE, frozen when legacy/ was removed.
+LEGACY = json.loads((DATA / "legacy_parity.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")
@@ -41,16 +43,14 @@ class TestParityWithLegacy:
 
     def test_unit_economics(self, sample: tuple[pd.DataFrame, SemanticModel]) -> None:
         frame, model = sample
-        legacy_frame, _ = legacy_prepare(pd.read_csv(SAMPLE))
-        legacy = {m["label"]: m["value"] for m in _build_unit_economics(legacy_frame)}
+        legacy = LEGACY["unit_economics"]
         ours = {k.id: k.value for k in unit_economics(frame, model)}
         assert {self.LABELS[label]: pytest.approx(value, abs=0.01) for label, value in legacy.items()} == ours
 
     def test_target_tracking(self, sample: tuple[pd.DataFrame, SemanticModel]) -> None:
         frame, model = sample
-        targets = {"revenue": 500_000, "units": 300, "rows": 13, "nonexistent": 5}
-        legacy_frame, _ = legacy_prepare(pd.read_csv(SAMPLE))
-        legacy = {t["target_name"]: t for t in _build_target_tracking(legacy_frame, targets)}
+        targets = LEGACY["targets"]
+        legacy = LEGACY["target_tracking"]
         ours = {t.target_name: t for t in track_targets(frame, model, targets)}
         assert set(ours) == set(legacy) == {"revenue", "units", "rows"}
         for name, ported in ours.items():

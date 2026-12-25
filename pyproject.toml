@@ -1,19 +1,17 @@
 # CortexBI v2 — uv workspace root (virtual: no installable project here).
 [tool.uv.workspace]
-members = ["packages/*", "apps/api", "legacy"]
+members = ["packages/*", "apps/api"]
 
 [tool.uv.sources]
 cortexbi-core = { workspace = true }
 cortexbi-api = { workspace = true }
 cortexbi-mcp = { workspace = true }
-abia = { workspace = true }
 
 [dependency-groups]
 dev = [
     "cortexbi-core",
     "cortexbi-api",
     "cortexbi-mcp",
-    "abia",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "hypothesis>=6.120",
@@ -28,13 +26,13 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/cortexbi_core/tests", "packages/cortexbi_mcp/tests", "apps/api/tests", "tests", "legacy/tests"]
+testpaths = ["packages/cortexbi_core/tests", "packages/cortexbi_mcp/tests", "apps/api/tests", "tests"]
 addopts = "-ra --strict-markers --import-mode=importlib"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 markers = [
-    "characterization: snapshot tests pinning legacy analytics behaviour",
+    "characterization: v2 measured against the recorded legacy baseline",
     "integration: needs Postgres, Redis and MinIO (make up)",
 ]
 
@@ -66,7 +64,7 @@ plugins = ["pydantic.mypy"]
 exclude = ["^legacy/"]
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*", "abia.*", "statsmodels.*", "boto3.*", "botocore.*", "arq.*", "asyncpg.*", "mongomock.*"]
+module = ["sklearn.*", "statsmodels.*", "boto3.*", "botocore.*", "arq.*", "asyncpg.*", "mongomock.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
@@ -74,4 +72,4 @@ source = ["cortexbi_core", "cortexbi_api"]
 branch = true
 
 [tool.ruff.lint.isort]
-known-first-party = ["cortexbi_core", "cortexbi_api", "cortexbi_mcp", "abia"]
+known-first-party = ["cortexbi_core", "cortexbi_api", "cortexbi_mcp"]

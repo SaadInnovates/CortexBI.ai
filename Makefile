@@ -1,4 +1,4 @@
-.PHONY: install up down lint format typecheck test test-legacy snapshots check migrate api worker evals evals-live evals-team mcp
+.PHONY: install up down lint format typecheck test check migrate api worker evals evals-live evals-team mcp
 
 install:            ## Install Python workspace + git hooks
 	uv sync
@@ -33,13 +33,7 @@ api:                ## Run the API with reload
 worker:             ## Run the background worker (Linux/macOS; arq needs POSIX signals)
 	uv run arq cortexbi_api.jobs.WorkerSettings
 
-test-legacy:
-	uv run pytest legacy/tests
-
-snapshots:          ## Regenerate characterization snapshots (intentional changes only)
-	CORTEXBI_UPDATE_SNAPSHOTS=1 uv run pytest tests/characterization
-
-check: lint typecheck test test-legacy
+check: lint typecheck test
 
 evals:              ## Validate the eval harness offline (free)
 	uv run python -m cortexbi_core.evals --provider oracle

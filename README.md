@@ -1,4 +1,4 @@
-> **v2 rewrite in progress (branch `v2`).** CortexBI is being rebuilt as a multi-tenant AI analytics platform: FastAPI + Postgres + DuckDB + Arq workers, a Next.js frontend, and a tool-calling agent layer (Claude by default). The original Streamlit app lives in [`legacy/`](legacy/) and still runs (`uv run streamlit run legacy/app.py`) until v2 reaches parity.
+> **v2 rewrite in progress (branch `v2`).** CortexBI is being rebuilt as a multi-tenant AI analytics platform: FastAPI + Postgres + DuckDB + Arq workers, a Next.js frontend, and a tool-calling agent layer (Claude by default). The original Streamlit prototype was retired once v2 reached parity; it remains in git history.
 >
 > Dev quickstart: `make install && make check`, plus `make up` for Postgres, Redis and S3-compatible storage.
 
