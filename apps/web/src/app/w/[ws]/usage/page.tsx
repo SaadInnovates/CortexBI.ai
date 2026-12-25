@@ -138,14 +138,14 @@ function Breakdown({ title, rows, label }: { title: string; rows: UsageBreakdown
                     <div className="h-full rounded-full bg-signal/70" style={{ width: `${max ? (row.cost_usd / max) * 100 : 0}%` }} />
                   </div>
                 </td>
-                <td className="px-3 py-2.5 text-right tabular-nums text-mist">{count(row.calls)}</td>
-                <td className="hidden px-3 py-2.5 text-right tabular-nums text-mist sm:table-cell">
+                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-mist">{count(row.calls)}</td>
+                <td className="hidden whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-mist sm:table-cell">
                   {compact(row.input_tokens)} / {compact(row.output_tokens)}
                 </td>
-                <td className="hidden px-3 py-2.5 text-right tabular-nums text-mist md:table-cell">
+                <td className="hidden whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-mist md:table-cell">
                   {row.duration_ms ? seconds(Math.round(row.duration_ms / row.calls)) : "–"}
                 </td>
-                <td className="px-5 py-2.5 text-right tabular-nums">
+                <td className="whitespace-nowrap px-5 py-2.5 text-right tabular-nums">
                   {money(row.cost_usd)}
                   <span className="block text-xs text-dim">{total ? Math.round((row.cost_usd / total) * 100) : 0}%</span>
                 </td>

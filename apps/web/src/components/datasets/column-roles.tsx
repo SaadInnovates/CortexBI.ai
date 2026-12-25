@@ -76,21 +76,16 @@ export function ColumnRoles({
   );
   const [rows, setRows] = useState<Rows>(savedRows);
   const [suggestion, setSuggestion] = useState<SemanticSuggestion | null>(null);
+  // The AI's reason per row it changed; a row loses its reason once someone edits it.
+  const [reasons, setReasons] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
   const [justSaved, setJustSaved] = useState<"saved" | "confirmed" | null>(
     null,
   );
   const suggest = useSuggestColumnRoles(workspaceId, datasetId);
   const save = useSaveColumnRoles(workspaceId, datasetId);
 
-  const reasons = useMemo(
-    () =>
-      new Map(
-        (suggestion?.columns ?? [])
-          .filter((c) => c.changed)
-          .map((c) => [c.column, c.reason]),
-      ),
-    [suggestion],
-  );
   const edited = columns
     .filter((c) => !sameRow(rows[c.name], savedRows[c.name]))
     .map((c) => c.name);
@@ -101,6 +96,15 @@ export function ColumnRoles({
   function change(name: string, patch: Partial<Row>) {
     setJustSaved(null);
     save.reset();
+    // "The AI agreed with the current roles" stops being true at the first edit, so it goes;
+    // a suggestion with changes stays, minus the reason on the row just edited.
+    setSuggestion((s) => (s && !s.columns.some((c) => c.changed) ? null : s));
+    setReasons((current) => {
+      if (!current.has(name)) return current;
+      const next = new Map(current);
+      next.delete(name);
+      return next;
+    });
     setRows((current) => {
       const next = { ...current, [name]: { ...current[name], ...patch } };
       // The time and customer columns are single choices: picking a new one frees the old one.
@@ -115,6 +119,11 @@ export function ColumnRoles({
 
   function applySuggestion(result: SemanticSuggestion) {
     setSuggestion(result);
+    setReasons(
+      new Map(
+        result.columns.filter((c) => c.changed).map((c) => [c.column, c.reason]),
+      ),
+    );
     setJustSaved(null);
     setRows((current) => {
       const next = { ...current };
@@ -131,9 +140,14 @@ export function ColumnRoles({
     });
   }
 
+  function forgetSuggestion() {
+    setSuggestion(null);
+    setReasons(new Map());
+  }
+
   function discard() {
     setRows(savedRows);
-    setSuggestion(null);
+    forgetSuggestion();
     save.reset();
   }
 
@@ -141,7 +155,7 @@ export function ColumnRoles({
     const action = dirty ? "saved" : "confirmed";
     save.mutate(modelFromRows(columns, rows), {
       onSuccess: () => {
-        setSuggestion(null);
+        forgetSuggestion();
         setJustSaved(action);
       },
     });
@@ -208,11 +222,11 @@ export function ColumnRoles({
             ? `${suggestion.note ?? "The AI isn't available."} ${
                 suggestedChanges === 0
                   ? "The automatic guesses match the current roles."
-                  : `The automatic guesses differ in ${plural(suggestedChanges, "place")}, marked below.`
+                  : `The automatic guesses differed in ${plural(suggestedChanges, "place")}, marked below.`
               }`
             : suggestedChanges === 0
               ? "The AI agrees with the current roles."
-              : `The AI suggests ${plural(suggestedChanges, "change")}, marked below with its reasons. Review them, then save.`}
+              : `The AI suggested ${plural(suggestedChanges, "change")}, marked below with its reasons. Review them, then save.`}
           {suggestion.source === "ai" && suggestion.note
             ? ` ${suggestion.note}`
             : ""}
