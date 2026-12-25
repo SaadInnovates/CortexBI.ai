@@ -660,6 +660,24 @@
         "title": "ChatMessageOut",
         "type": "object"
       },
+      "CheckOut": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "title": "CheckOut",
+        "type": "object"
+      },
       "ColumnSuggestionOut": {
         "properties": {
           "aggregation": {
@@ -727,6 +745,328 @@
           "changed"
         ],
         "title": "ColumnSuggestionOut",
+        "type": "object"
+      },
+      "ConnectedDatasetIn": {
+        "properties": {
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "query": {
+            "discriminator": {
+              "mapping": {
+                "mongodb": "#/components/schemas/MongoQuery",
+                "postgres": "#/components/schemas/PostgresQuery",
+                "rest": "#/components/schemas/RestQuery"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostgresQuery"
+              },
+              {
+                "$ref": "#/components/schemas/MongoQuery"
+              },
+              {
+                "$ref": "#/components/schemas/RestQuery"
+              }
+            ],
+            "title": "Query"
+          }
+        },
+        "required": [
+          "connection_id",
+          "query",
+          "name"
+        ],
+        "title": "ConnectedDatasetIn",
+        "type": "object"
+      },
+      "ConnectionCheckIn": {
+        "description": "Settings to try before saving. Without ``secret``, the saved connection's is used.",
+        "properties": {
+          "config": {
+            "discriminator": {
+              "mapping": {
+                "mongodb": "#/components/schemas/MongoConfig",
+                "postgres": "#/components/schemas/PostgresConfig",
+                "rest": "#/components/schemas/RestConfig"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostgresConfig"
+              },
+              {
+                "$ref": "#/components/schemas/MongoConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RestConfig"
+              }
+            ],
+            "title": "Config"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 4000,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "title": "ConnectionCheckIn",
+        "type": "object"
+      },
+      "ConnectionIn": {
+        "properties": {
+          "config": {
+            "discriminator": {
+              "mapping": {
+                "mongodb": "#/components/schemas/MongoConfig",
+                "postgres": "#/components/schemas/PostgresConfig",
+                "rest": "#/components/schemas/RestConfig"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostgresConfig"
+              },
+              {
+                "$ref": "#/components/schemas/MongoConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RestConfig"
+              }
+            ],
+            "title": "Config"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 4000,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
+          }
+        },
+        "required": [
+          "name",
+          "config"
+        ],
+        "title": "ConnectionIn",
+        "type": "object"
+      },
+      "ConnectionOut": {
+        "description": "Never carries the password or API key: only whether one is saved.",
+        "properties": {
+          "config": {
+            "discriminator": {
+              "mapping": {
+                "mongodb": "#/components/schemas/MongoConfig",
+                "postgres": "#/components/schemas/PostgresConfig",
+                "rest": "#/components/schemas/RestConfig"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostgresConfig"
+              },
+              {
+                "$ref": "#/components/schemas/MongoConfig"
+              },
+              {
+                "$ref": "#/components/schemas/RestConfig"
+              }
+            ],
+            "title": "Config"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dataset_count": {
+            "title": "Dataset Count",
+            "type": "integer"
+          },
+          "has_secret": {
+            "title": "Has Secret",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "postgres",
+              "mongodb",
+              "rest"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "config",
+          "has_secret",
+          "last_checked_at",
+          "last_error",
+          "dataset_count",
+          "created_at"
+        ],
+        "title": "ConnectionOut",
+        "type": "object"
+      },
+      "ConnectionUpdate": {
+        "properties": {
+          "config": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "mongodb": "#/components/schemas/MongoConfig",
+                    "postgres": "#/components/schemas/PostgresConfig",
+                    "rest": "#/components/schemas/RestConfig"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PostgresConfig"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MongoConfig"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RestConfig"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 4000,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
+          }
+        },
+        "title": "ConnectionUpdate",
         "type": "object"
       },
       "ConversationDetail": {
@@ -1045,6 +1385,26 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "newer_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1092,6 +1452,26 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "newer_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1101,6 +1481,78 @@
           "created_at"
         ],
         "title": "DatasetOut",
+        "type": "object"
+      },
+      "DatasetSource": {
+        "description": "Where an imported dataset's data comes from; ``connection_id`` is null if that source was deleted.",
+        "properties": {
+          "connection_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          },
+          "connection_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Name"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "postgres",
+              "mongodb",
+              "rest"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "query": {
+            "discriminator": {
+              "mapping": {
+                "mongodb": "#/components/schemas/MongoQuery",
+                "postgres": "#/components/schemas/PostgresQuery",
+                "rest": "#/components/schemas/RestQuery"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostgresQuery"
+              },
+              {
+                "$ref": "#/components/schemas/MongoQuery"
+              },
+              {
+                "$ref": "#/components/schemas/RestQuery"
+              }
+            ],
+            "title": "Query"
+          }
+        },
+        "required": [
+          "connection_id",
+          "connection_name",
+          "kind",
+          "query",
+          "description"
+        ],
+        "title": "DatasetSource",
         "type": "object"
       },
       "DatasetStatus": {
@@ -1459,6 +1911,127 @@
         "title": "MetricSpec",
         "type": "object"
       },
+      "MongoConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "auth_source": {
+            "default": "admin",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Auth Source",
+            "type": "string"
+          },
+          "database": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database"
+          },
+          "host": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Host",
+            "type": "string"
+          },
+          "kind": {
+            "const": "mongodb",
+            "default": "mongodb",
+            "title": "Kind",
+            "type": "string"
+          },
+          "port": {
+            "default": 27017,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "srv": {
+            "default": false,
+            "title": "Srv",
+            "type": "boolean"
+          },
+          "tls": {
+            "default": false,
+            "title": "Tls",
+            "type": "boolean"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "title": "MongoConfig",
+        "type": "object"
+      },
+      "MongoQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Collection",
+            "type": "string"
+          },
+          "database": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database"
+          },
+          "filter": {
+            "additionalProperties": true,
+            "title": "Filter",
+            "type": "object"
+          },
+          "kind": {
+            "const": "mongodb",
+            "default": "mongodb",
+            "title": "Kind",
+            "type": "string"
+          },
+          "projection": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projection"
+          }
+        },
+        "required": [
+          "collection"
+        ],
+        "title": "MongoQuery",
+        "type": "object"
+      },
       "PinSource": {
         "description": "A chart or query result from a saved chat answer.",
         "properties": {
@@ -1486,6 +2059,96 @@
           "index"
         ],
         "title": "PinSource",
+        "type": "object"
+      },
+      "PostgresConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "database": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Database",
+            "type": "string"
+          },
+          "host": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Host",
+            "type": "string"
+          },
+          "kind": {
+            "const": "postgres",
+            "default": "postgres",
+            "title": "Kind",
+            "type": "string"
+          },
+          "port": {
+            "default": 5432,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "ssl": {
+            "default": "prefer",
+            "enum": [
+              "prefer",
+              "require",
+              "disable"
+            ],
+            "title": "Ssl",
+            "type": "string"
+          },
+          "user": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "database",
+          "user"
+        ],
+        "title": "PostgresConfig",
+        "type": "object"
+      },
+      "PostgresQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "postgres",
+            "default": "postgres",
+            "title": "Kind",
+            "type": "string"
+          },
+          "sql": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sql"
+          },
+          "table": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table"
+          }
+        },
+        "title": "PostgresQuery",
         "type": "object"
       },
       "PreviewOut": {
@@ -1573,6 +2236,146 @@
           "password"
         ],
         "title": "RegisterIn",
+        "type": "object"
+      },
+      "RestConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "auth": {
+            "default": "none",
+            "enum": [
+              "none",
+              "bearer",
+              "header",
+              "query",
+              "basic"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
+          "auth_header": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Header"
+          },
+          "auth_param": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Param"
+          },
+          "base_url": {
+            "maxLength": 2000,
+            "minLength": 8,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "kind": {
+            "const": "rest",
+            "default": "rest",
+            "title": "Kind",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "base_url"
+        ],
+        "title": "RestConfig",
+        "type": "object"
+      },
+      "RestQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "kind": {
+            "const": "rest",
+            "default": "rest",
+            "title": "Kind",
+            "type": "string"
+          },
+          "method": {
+            "default": "GET",
+            "enum": [
+              "GET",
+              "POST"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "next_path": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Next Path",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "path": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Path",
+            "type": "string"
+          },
+          "records_path": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Records Path",
+            "type": "string"
+          }
+        },
+        "title": "RestQuery",
         "type": "object"
       },
       "ReviewIn": {
@@ -2176,6 +2979,78 @@
           "widgets"
         ],
         "title": "SharedDashboardOut",
+        "type": "object"
+      },
+      "SourceListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SourceListOut",
+        "type": "object"
+      },
+      "SourcePreviewIn": {
+        "properties": {
+          "query": {
+            "discriminator": {
+              "mapping": {
+                "mongodb": "#/components/schemas/MongoQuery",
+                "postgres": "#/components/schemas/PostgresQuery",
+                "rest": "#/components/schemas/RestQuery"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostgresQuery"
+              },
+              {
+                "$ref": "#/components/schemas/MongoQuery"
+              },
+              {
+                "$ref": "#/components/schemas/RestQuery"
+              }
+            ],
+            "title": "Query"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SourcePreviewIn",
+        "type": "object"
+      },
+      "SourcePreviewOut": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "rows"
+        ],
+        "title": "SourcePreviewOut",
         "type": "object"
       },
       "UnreadOut": {
@@ -3326,6 +4201,437 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/connections": {
+      "get": {
+        "operationId": "list_connections_api_v1_workspaces__workspace_id__connections_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConnectionOut"
+                  },
+                  "title": "Response List Connections Api V1 Workspaces  Workspace Id  Connections Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Connections",
+        "tags": [
+          "connections"
+        ]
+      },
+      "post": {
+        "operationId": "create_connection_api_v1_workspaces__workspace_id__connections_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Connection",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/connections/check": {
+      "post": {
+        "description": "Try settings before saving them. A failure is an answer (``ok: false``), not an error.",
+        "operationId": "check_settings_api_v1_workspaces__workspace_id__connections_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Settings",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/connections/{connection_id}": {
+      "delete": {
+        "description": "Datasets imported from it keep their data, but can no longer be refreshed.",
+        "operationId": "delete_connection_api_v1_workspaces__workspace_id__connections__connection_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Connection",
+        "tags": [
+          "connections"
+        ]
+      },
+      "patch": {
+        "operationId": "update_connection_api_v1_workspaces__workspace_id__connections__connection_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Connection",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/connections/{connection_id}/check": {
+      "post": {
+        "operationId": "check_connection_api_v1_workspaces__workspace_id__connections__connection_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Connection",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/connections/{connection_id}/preview": {
+      "post": {
+        "description": "The first rows the query returns, before importing it.",
+        "operationId": "preview_source_api_v1_workspaces__workspace_id__connections__connection_id__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourcePreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcePreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Source",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/connections/{connection_id}/sources": {
+      "get": {
+        "description": "Tables (PostgreSQL) or database.collection names (MongoDB) to import from; none for REST.",
+        "operationId": "list_sources_api_v1_workspaces__workspace_id__connections__connection_id__sources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Sources",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/conversations": {
       "get": {
         "operationId": "list_conversations_api_v1_workspaces__workspace_id__conversations_get",
@@ -4353,6 +5659,60 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/datasets/connected": {
+      "post": {
+        "description": "Import a table, collection or API endpoint as a dataset. It is fetched in the background,\nlike an upload is read, and \"Refresh data\" fetches it again.",
+        "operationId": "import_dataset_api_v1_workspaces__workspace_id__datasets_connected_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectedDatasetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Dataset",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}": {
       "delete": {
         "operationId": "delete_dataset_api_v1_workspaces__workspace_id__datasets__dataset_id__delete",
@@ -4508,6 +5868,60 @@
           }
         },
         "summary": "Preview",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/refresh": {
+      "post": {
+        "description": "Fetch the dataset's query again, as a new version.",
+        "operationId": "refresh_dataset_api_v1_workspaces__workspace_id__datasets__dataset_id__refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetVersionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Dataset",
         "tags": [
           "datasets"
         ]

@@ -15,7 +15,18 @@ from . import __version__
 from .deps import ACCESS_COOKIE, REFRESH_COOKIE
 from .errors import install_error_handlers, problem
 from .observability import RequestContextMiddleware, configure_logging
-from .routers import ai, alerts, auth, chat, dashboards, datasets, notifications, runs, workspaces
+from .routers import (
+    ai,
+    alerts,
+    auth,
+    chat,
+    connections,
+    dashboards,
+    datasets,
+    notifications,
+    runs,
+    workspaces,
+)
 from .services import Services, build_services
 from .settings import Settings, get_settings
 
@@ -113,6 +124,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         alerts.router,
         alerts.schedules,
         notifications.router,
+        connections.router,
     ):
         api.include_router(router)
     app.include_router(api)

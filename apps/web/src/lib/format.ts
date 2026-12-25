@@ -46,6 +46,12 @@ export function cell(value: unknown): string {
   return text.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?$/, "$1 $2");
 }
 
+/** Ends a message with a full stop if it has none, so text can follow it, e.g. an error that ends in a URL. */
+export function sentence(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 export function bytes(size: number): string {
   if (size < 1024) return `${size} B`;
   if (size < 1024 ** 2) return `${(size / 1024).toFixed(0)} KB`;

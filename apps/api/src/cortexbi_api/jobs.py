@@ -29,9 +29,10 @@ from cortexbi_core.agents.trace import Trace
 from cortexbi_core.analytics import AnalysisOptions, analyze
 from cortexbi_core.analytics.models import AnalysisResult, DataProfile, SemanticModel
 from cortexbi_core.analytics.semantics import semantic_problems
+from cortexbi_core.connectors import ConnectorError
 
-from . import notify
-from .alerting import record_alerts, run_due_schedules
+from . import notify, sources
+from .alerting import queue_scheduled_run, raise_system_alert, record_alerts, run_due_schedules
 from .db import set_tenant, utcnow
 from .events import emit
 from .ingest import load_parquet, normalise, read_frame
@@ -53,7 +54,19 @@ def _short_error(error: BaseException) -> str:
     return f"{type(error).__name__}: {error}"[:ERROR_LIMIT]
 
 
-async def ingest_dataset(ctx: dict[str, Any], *, workspace_id: str, version_id: str) -> None:
+async def ingest_dataset(
+    ctx: dict[str, Any],
+    *,
+    workspace_id: str,
+    version_id: str,
+    then_analyse: bool = False,
+    run_by: str | None = None,
+) -> None:
+    """Read an uploaded file, or pull from the dataset's connection, into Parquet and profile it.
+
+    ``then_analyse`` (scheduled refreshes) queues an analysis of the new version once it is ready,
+    or raises an alert saying why the refresh failed.
+    """
     services = _services(ctx)
     ws, vid = uuid.UUID(workspace_id), uuid.UUID(version_id)
     async with services.sessions() as session:
@@ -67,17 +80,36 @@ async def ingest_dataset(ctx: dict[str, Any], *, workspace_id: str, version_id: 
 
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                source = Path(tmp) / f"source.{version.source_format}"
                 parquet = Path(tmp) / "data.parquet"
-                await services.storage.download_file(version.source_key, source)
-                fmt, max_rows = version.source_format, services.settings.max_ingest_rows
-                frame = await anyio.to_thread.run_sync(read_frame, source, fmt, max_rows)
+                if sources.is_pull(version):
+                    pulled = await sources.pull_for_version(session, services, version)
+                    frame = await anyio.to_thread.run_sync(sources.text_safe, pulled)
+                    snapshot = Path(tmp) / "source.parquet"
+                    version.size_bytes = await anyio.to_thread.run_sync(
+                        sources.write_snapshot, frame, snapshot
+                    )
+                    await services.storage.upload_file(snapshot, version.source_key)
+                else:
+                    source = Path(tmp) / f"source.{version.source_format}"
+                    await services.storage.download_file(version.source_key, source)
+                    fmt, max_rows = version.source_format, services.settings.max_ingest_rows
+                    frame = await anyio.to_thread.run_sync(read_frame, source, fmt, max_rows)
                 profile, model = await anyio.to_thread.run_sync(normalise, frame, parquet)
                 parquet_key = version.source_key.rsplit("/", 1)[0] + "/data.parquet"
                 await services.storage.upload_file(parquet, parquet_key)
         except Exception as error:
             log.error("ingest.failed", version_id=version_id, error=traceback.format_exc())
-            version.status, version.error = DatasetStatus.FAILED, _short_error(error)
+            message = str(error) if isinstance(error, ConnectorError) else _short_error(error)
+            version.status, version.error = DatasetStatus.FAILED, message[:ERROR_LIMIT]
+            if then_analyse:
+                await raise_system_alert(
+                    session,
+                    workspace_id=ws,
+                    dataset_id=version.dataset_id,
+                    title="Scheduled analysis skipped: couldn't refresh the data",
+                    body=f"{message} The next scheduled analysis will try again.",
+                    fingerprint=f"refresh-failed:{utcnow():%Y-%m-%d}",
+                )
             await session.commit()
             return
 
@@ -95,6 +127,10 @@ async def ingest_dataset(ctx: dict[str, Any], *, workspace_id: str, version_id: 
         version.error = None
         await session.commit()
         log.info("ingest.done", version_id=version_id, rows=profile.row_count)
+        if then_analyse:
+            await queue_scheduled_run(
+                session, services, version, created_by=uuid.UUID(run_by) if run_by else None
+            )
 
 
 async def _confirmed_roles_that_fit(

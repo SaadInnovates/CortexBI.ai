@@ -24,6 +24,7 @@ dev = [
     "pandas-stubs>=2.2",
     "scipy-stubs>=1.14",
     "pre-commit>=4.0",
+    "mongomock>=4.3",
 ]
 
 [tool.pytest.ini_options]
@@ -65,7 +66,7 @@ plugins = ["pydantic.mypy"]
 exclude = ["^legacy/"]
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*", "abia.*", "statsmodels.*", "boto3.*", "botocore.*", "arq.*"]
+module = ["sklearn.*", "abia.*", "statsmodels.*", "boto3.*", "botocore.*", "arq.*", "asyncpg.*", "mongomock.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

@@ -143,6 +143,24 @@ class AuditLog(Base):
 # ----------------------------------------------------------------------------- tenant data
 
 
+class Connection(IdMixin, TimestampMixin, Base):
+    """A saved data source: its settings, plus the password or API key encrypted (see crypto.py).
+
+    ``config`` is a ``cortexbi_core.connectors.ConnectionConfig`` and never holds the secret.
+    """
+
+    __tablename__ = "connections"
+
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # postgres | mongodb | rest
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    secret: Mapped[str | None] = mapped_column(Text)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+
+
 class Dataset(IdMixin, TimestampMixin, Base):
     __tablename__ = "datasets"
 
@@ -150,6 +168,10 @@ class Dataset(IdMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+    # Set for datasets imported from a connection: "Refresh data" pulls this query again. If the
+    # connection is deleted the data stays, but it can no longer be refreshed.
+    connection_id: Mapped[uuid.UUID | None] = _uuid_fk("connections.id", nullable=True, ondelete="SET NULL")
+    source_query: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class DatasetVersion(IdMixin, TimestampMixin, Base):
@@ -379,6 +401,7 @@ TENANT_TABLES = (
     "alerts",
     "notification_channels",
     "ai_calls",
+    "connections",
 )
 # Tables that existed when RLS was first enabled (migration 0001); later migrations add their own.
 TENANT_TABLES_0001 = TENANT_TABLES[:4]

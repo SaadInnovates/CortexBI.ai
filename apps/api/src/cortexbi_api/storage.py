@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import uuid
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -12,6 +13,11 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from .settings import Settings
+
+
+def dataset_prefix(workspace_id: uuid.UUID, dataset_id: uuid.UUID) -> str:
+    """Where a dataset's files live: one folder per version under it."""
+    return f"workspaces/{workspace_id}/datasets/{dataset_id}"
 
 
 class Storage(Protocol):

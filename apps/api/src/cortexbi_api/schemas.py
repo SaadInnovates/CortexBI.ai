@@ -9,6 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator, model_validator
 
 from cortexbi_core.analytics.models import SemanticModel
+from cortexbi_core.connectors import ConnectionConfig, SourceQuery
 
 from .models import DatasetStatus, ReviewPolicy, Role, RunStatus
 
@@ -154,12 +155,26 @@ class SemanticSuggestionOut(BaseModel):
     cost_usd: float
 
 
+class DatasetSource(BaseModel):
+    """Where an imported dataset's data comes from; ``connection_id`` is null if that source was deleted."""
+
+    connection_id: uuid.UUID | None
+    connection_name: str | None
+    kind: Literal["postgres", "mongodb", "rest"]
+    query: SourceQuery
+    description: str
+
+
 class DatasetOut(Schema):
     id: uuid.UUID
     name: str
     description: str | None
     created_at: datetime
     latest_version: DatasetVersionOut | None = None
+    # A version newer than latest_version that isn't ready: still being read, or failed. Meanwhile the
+    # dataset keeps using latest_version, so a failed refresh never replaces good data.
+    newer_version: DatasetVersionOut | None = None
+    source: DatasetSource | None = None
 
 
 class DatasetDetail(DatasetOut):
@@ -471,3 +486,65 @@ class ChannelOut(Schema):
 class ChannelTestOut(BaseModel):
     ok: bool
     error: str | None = None
+
+
+# ----------------------------------------------------------------------------- data sources
+
+
+class ConnectionIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    config: ConnectionConfig
+    secret: SecretStr | None = Field(default=None, max_length=4000)  # password or API key
+
+
+class ConnectionUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    config: ConnectionConfig | None = None
+    secret: SecretStr | None = Field(default=None, max_length=4000)  # omitted keeps the saved one
+
+
+class ConnectionCheckIn(BaseModel):
+    """Settings to try before saving. Without ``secret``, the saved connection's is used."""
+
+    config: ConnectionConfig
+    secret: SecretStr | None = Field(default=None, max_length=4000)
+    connection_id: uuid.UUID | None = None
+
+
+class ConnectionOut(BaseModel):
+    """Never carries the password or API key: only whether one is saved."""
+
+    id: uuid.UUID
+    kind: Literal["postgres", "mongodb", "rest"]
+    name: str
+    config: ConnectionConfig
+    has_secret: bool
+    last_checked_at: datetime | None
+    last_error: str | None
+    dataset_count: int
+    created_at: datetime
+
+
+class CheckOut(BaseModel):
+    ok: bool
+    message: str
+
+
+class SourceListOut(BaseModel):
+    items: list[str]
+
+
+class SourcePreviewIn(BaseModel):
+    query: SourceQuery
+
+
+class SourcePreviewOut(BaseModel):
+    columns: list[str]
+    rows: list[dict[str, Any]]
+
+
+class ConnectedDatasetIn(BaseModel):
+    connection_id: uuid.UUID
+    query: SourceQuery
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)

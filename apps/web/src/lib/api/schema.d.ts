@@ -250,6 +250,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Connections */
+        get: operations["list_connections_api_v1_workspaces__workspace_id__connections_get"];
+        put?: never;
+        /** Create Connection */
+        post: operations["create_connection_api_v1_workspaces__workspace_id__connections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/connections/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Settings
+         * @description Try settings before saving them. A failure is an answer (``ok: false``), not an error.
+         */
+        post: operations["check_settings_api_v1_workspaces__workspace_id__connections_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Connection
+         * @description Datasets imported from it keep their data, but can no longer be refreshed.
+         */
+        delete: operations["delete_connection_api_v1_workspaces__workspace_id__connections__connection_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Connection */
+        patch: operations["update_connection_api_v1_workspaces__workspace_id__connections__connection_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/connections/{connection_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Connection */
+        post: operations["check_connection_api_v1_workspaces__workspace_id__connections__connection_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/connections/{connection_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Source
+         * @description The first rows the query returns, before importing it.
+         */
+        post: operations["preview_source_api_v1_workspaces__workspace_id__connections__connection_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/connections/{connection_id}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sources
+         * @description Tables (PostgreSQL) or database.collection names (MongoDB) to import from; none for REST.
+         */
+        get: operations["list_sources_api_v1_workspaces__workspace_id__connections__connection_id__sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/conversations": {
         parameters: {
             query?: never;
@@ -451,6 +567,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/datasets/connected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Dataset
+         * @description Import a table, collection or API endpoint as a dataset. It is fetched in the background,
+         *     like an upload is read, and "Refresh data" fetches it again.
+         */
+        post: operations["import_dataset_api_v1_workspaces__workspace_id__datasets_connected_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}": {
         parameters: {
             query?: never;
@@ -480,6 +617,26 @@ export interface paths {
         get: operations["preview_api_v1_workspaces__workspace_id__datasets__dataset_id__preview_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Dataset
+         * @description Fetch the dataset's query again, as a new version.
+         */
+        post: operations["refresh_dataset_api_v1_workspaces__workspace_id__datasets__dataset_id__refresh_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -981,6 +1138,13 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** CheckOut */
+        CheckOut: {
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        };
         /** ColumnSuggestionOut */
         ColumnSuggestionOut: {
             /**
@@ -1006,6 +1170,83 @@ export interface components {
              * @enum {string}
              */
             role: "time" | "metric" | "dimension" | "entity" | "identifier" | "ignore";
+        };
+        /** ConnectedDatasetIn */
+        ConnectedDatasetIn: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name: string;
+            /** Query */
+            query: components["schemas"]["PostgresQuery"] | components["schemas"]["MongoQuery"] | components["schemas"]["RestQuery"];
+        };
+        /**
+         * ConnectionCheckIn
+         * @description Settings to try before saving. Without ``secret``, the saved connection's is used.
+         */
+        ConnectionCheckIn: {
+            /** Config */
+            config: components["schemas"]["PostgresConfig"] | components["schemas"]["MongoConfig"] | components["schemas"]["RestConfig"];
+            /** Connection Id */
+            connection_id?: string | null;
+            /** Secret */
+            secret?: string | null;
+        };
+        /** ConnectionIn */
+        ConnectionIn: {
+            /** Config */
+            config: components["schemas"]["PostgresConfig"] | components["schemas"]["MongoConfig"] | components["schemas"]["RestConfig"];
+            /** Name */
+            name: string;
+            /** Secret */
+            secret?: string | null;
+        };
+        /**
+         * ConnectionOut
+         * @description Never carries the password or API key: only whether one is saved.
+         */
+        ConnectionOut: {
+            /** Config */
+            config: components["schemas"]["PostgresConfig"] | components["schemas"]["MongoConfig"] | components["schemas"]["RestConfig"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Dataset Count */
+            dataset_count: number;
+            /** Has Secret */
+            has_secret: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "postgres" | "mongodb" | "rest";
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Name */
+            name: string;
+        };
+        /** ConnectionUpdate */
+        ConnectionUpdate: {
+            /** Config */
+            config?: (components["schemas"]["PostgresConfig"] | components["schemas"]["MongoConfig"] | components["schemas"]["RestConfig"]) | null;
+            /** Name */
+            name?: string | null;
+            /** Secret */
+            secret?: string | null;
         };
         /** ConversationDetail */
         ConversationDetail: {
@@ -1166,6 +1407,8 @@ export interface components {
             latest_version?: components["schemas"]["DatasetVersionDetail"] | null;
             /** Name */
             name: string;
+            newer_version?: components["schemas"]["DatasetVersionOut"] | null;
+            source?: components["schemas"]["DatasetSource"] | null;
         };
         /** DatasetOut */
         DatasetOut: {
@@ -1184,6 +1427,27 @@ export interface components {
             latest_version?: components["schemas"]["DatasetVersionOut"] | null;
             /** Name */
             name: string;
+            newer_version?: components["schemas"]["DatasetVersionOut"] | null;
+            source?: components["schemas"]["DatasetSource"] | null;
+        };
+        /**
+         * DatasetSource
+         * @description Where an imported dataset's data comes from; ``connection_id`` is null if that source was deleted.
+         */
+        DatasetSource: {
+            /** Connection Id */
+            connection_id: string | null;
+            /** Connection Name */
+            connection_name: string | null;
+            /** Description */
+            description: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "postgres" | "mongodb" | "rest";
+            /** Query */
+            query: components["schemas"]["PostgresQuery"] | components["schemas"]["MongoQuery"] | components["schemas"]["RestQuery"];
         };
         /**
          * DatasetStatus
@@ -1320,6 +1584,60 @@ export interface components {
             /** Label */
             label?: string | null;
         };
+        /** MongoConfig */
+        MongoConfig: {
+            /**
+             * Auth Source
+             * @default admin
+             */
+            auth_source: string;
+            /** Database */
+            database?: string | null;
+            /** Host */
+            host: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "mongodb";
+            /**
+             * Port
+             * @default 27017
+             */
+            port: number;
+            /**
+             * Srv
+             * @default false
+             */
+            srv: boolean;
+            /**
+             * Tls
+             * @default false
+             */
+            tls: boolean;
+            /** User */
+            user?: string | null;
+        };
+        /** MongoQuery */
+        MongoQuery: {
+            /** Collection */
+            collection: string;
+            /** Database */
+            database?: string | null;
+            /** Filter */
+            filter?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "mongodb";
+            /** Projection */
+            projection?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /**
          * PinSource
          * @description A chart or query result from a saved chat answer.
@@ -1334,6 +1652,43 @@ export interface components {
             kind: "chart" | "query";
             /** Message Id */
             message_id: number;
+        };
+        /** PostgresConfig */
+        PostgresConfig: {
+            /** Database */
+            database: string;
+            /** Host */
+            host: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "postgres";
+            /**
+             * Port
+             * @default 5432
+             */
+            port: number;
+            /**
+             * Ssl
+             * @default prefer
+             * @enum {string}
+             */
+            ssl: "prefer" | "require" | "disable";
+            /** User */
+            user: string;
+        };
+        /** PostgresQuery */
+        PostgresQuery: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "postgres";
+            /** Sql */
+            sql?: string | null;
+            /** Table */
+            table?: string | null;
         };
         /** PreviewOut */
         PreviewOut: {
@@ -1367,6 +1722,69 @@ export interface components {
             name: string;
             /** Password */
             password: string;
+        };
+        /** RestConfig */
+        RestConfig: {
+            /**
+             * Auth
+             * @default none
+             * @enum {string}
+             */
+            auth: "none" | "bearer" | "header" | "query" | "basic";
+            /** Auth Header */
+            auth_header?: string | null;
+            /** Auth Param */
+            auth_param?: string | null;
+            /** Base Url */
+            base_url: string;
+            /** Headers */
+            headers?: {
+                [key: string]: string;
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rest";
+            /** Username */
+            username?: string | null;
+        };
+        /** RestQuery */
+        RestQuery: {
+            /** Body */
+            body?: {
+                [key: string]: unknown;
+            } | unknown[] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rest";
+            /**
+             * Method
+             * @default GET
+             * @enum {string}
+             */
+            method: "GET" | "POST";
+            /**
+             * Next Path
+             * @default
+             */
+            next_path: string;
+            /** Params */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * Path
+             * @default
+             */
+            path: string;
+            /**
+             * Records Path
+             * @default
+             */
+            records_path: string;
         };
         /** ReviewIn */
         ReviewIn: {
@@ -1601,6 +2019,25 @@ export interface components {
             widgets: components["schemas"]["WidgetOut"][];
             /** Workspace Name */
             workspace_name: string;
+        };
+        /** SourceListOut */
+        SourceListOut: {
+            /** Items */
+            items: string[];
+        };
+        /** SourcePreviewIn */
+        SourcePreviewIn: {
+            /** Query */
+            query: components["schemas"]["PostgresQuery"] | components["schemas"]["MongoQuery"] | components["schemas"]["RestQuery"];
+        };
+        /** SourcePreviewOut */
+        SourcePreviewOut: {
+            /** Columns */
+            columns: string[];
+            /** Rows */
+            rows: {
+                [key: string]: unknown;
+            }[];
         };
         /** UnreadOut */
         UnreadOut: {
@@ -2260,6 +2697,273 @@ export interface operations {
             };
         };
     };
+    list_connections_api_v1_workspaces__workspace_id__connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_connection_api_v1_workspaces__workspace_id__connections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_settings_api_v1_workspaces__workspace_id__connections_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionCheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_connection_api_v1_workspaces__workspace_id__connections__connection_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_connection_api_v1_workspaces__workspace_id__connections__connection_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_connection_api_v1_workspaces__workspace_id__connections__connection_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_source_api_v1_workspaces__workspace_id__connections__connection_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourcePreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourcePreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sources_api_v1_workspaces__workspace_id__connections__connection_id__sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_conversations_api_v1_workspaces__workspace_id__conversations_get: {
         parameters: {
             query?: {
@@ -2888,6 +3592,41 @@ export interface operations {
             };
         };
     };
+    import_dataset_api_v1_workspaces__workspace_id__datasets_connected_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectedDatasetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_dataset_api_v1_workspaces__workspace_id__datasets__dataset_id__get: {
         parameters: {
             query?: never;
@@ -2971,6 +3710,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_dataset_api_v1_workspaces__workspace_id__datasets__dataset_id__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetVersionOut"];
                 };
             };
             /** @description Validation Error */

@@ -9,11 +9,14 @@ description = "CortexBI domain core: analytics, connectors and agents (framework
 requires-python = ">=3.11"
 dependencies = [
     "anthropic>=2.23.0",
+    "asyncpg>=0.30",
     "duckdb>=1.1",
     "groq>=1.7.0",
+    "httpx>=0.28",
     "numpy>=2.1",
     "pandas>=2.2.3",
     "pydantic>=2.9",
+    "pymongo>=4.11",
     "scipy>=1.14",
     "sqlglot>=30.41.0",
     "statsmodels>=0.14.4",

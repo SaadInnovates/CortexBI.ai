@@ -99,6 +99,25 @@ async def test_unparseable_file_marks_version_failed(
     assert dataset["latest_version"]["error"]
 
 
+async def test_a_failed_new_version_keeps_the_last_good_one_in_use(
+    client: httpx.AsyncClient, queue: InlineQueue, register: Any, first_workspace: Any
+) -> None:
+    await register(client, "keep-good@example.com")
+    ws = await first_workspace(client)
+    dataset = await upload_ready(client, queue, ws, b"region,revenue\nNorth,10\nSouth,20\n")
+    url = f"/api/v1/workspaces/{ws}/datasets/{dataset['id']}"
+    second = await client.post(f"{url}/versions", files={"file": ("broken.json", b'[{"a": 1}, oops')})
+    assert second.status_code == 202
+    reading = (await client.get(url)).json()
+    assert reading["latest_version"]["version"] == 1
+    assert reading["newer_version"]["status"] == "pending"
+    await queue.drain()
+    after = (await client.get(url)).json()
+    assert (after["latest_version"]["version"], after["latest_version"]["status"]) == (1, "ready")
+    assert (after["newer_version"]["version"], after["newer_version"]["status"]) == (2, "failed")
+    assert (await client.get(f"{url}/preview")).status_code == 200
+
+
 async def test_run_lifecycle_with_events_and_sse_replay(
     client: httpx.AsyncClient, queue: InlineQueue, services: Services, register: Any, first_workspace: Any
 ) -> None:

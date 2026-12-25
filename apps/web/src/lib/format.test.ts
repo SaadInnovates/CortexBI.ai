@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { citeSegments, formatFact, formatValue } from "./format";
+import { citeSegments, formatFact, formatValue, sentence } from "./format";
 
 describe("formatFact mirrors the API's format_value", () => {
   it.each([
@@ -46,6 +46,14 @@ describe("formatValue", () => {
     expect(formatValue(44309206.22, "currency")).toBe("$44.3M");
     expect(formatValue(5000, "count")).toBe("5,000");
     expect(formatValue(0.0062, "ratio")).toBe("0.6%");
+  });
+});
+
+describe("sentence", () => {
+  it("adds a full stop only when the message has no closing punctuation", () => {
+    expect(sentence("HTTP 404 for https://api.example.com/orders.json")).toBe("HTTP 404 for https://api.example.com/orders.json.");
+    expect(sentence("The table doesn't exist. ")).toBe("The table doesn't exist.");
+    expect(sentence("Is the server running?")).toBe("Is the server running?");
   });
 });
 

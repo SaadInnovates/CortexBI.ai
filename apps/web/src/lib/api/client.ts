@@ -25,6 +25,12 @@ export type ChannelUpdate = Schemas["ChannelUpdate"];
 export type SemanticModel = Schemas["SemanticModel"];
 export type SemanticSuggestion = Schemas["SemanticSuggestionOut"];
 export type ColumnSuggestion = Schemas["ColumnSuggestionOut"];
+export type Connection = Schemas["ConnectionOut"];
+export type ConnectionIn = Schemas["ConnectionIn"];
+export type ConnectionUpdate = Schemas["ConnectionUpdate"];
+export type ConnectedDatasetIn = Schemas["ConnectedDatasetIn"];
+export type SourcePreview = Schemas["SourcePreviewOut"];
+export type DatasetSource = Schemas["DatasetSource"];
 
 const AUTH_PATHS = ["/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/refresh"];
 

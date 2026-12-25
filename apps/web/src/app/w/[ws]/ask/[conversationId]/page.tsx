@@ -7,7 +7,7 @@ import { PinButton, type PinSource } from "@/components/dashboards/pin-button";
 import { canEdit } from "@/lib/roles";
 import { Trace, type TraceEntry } from "@/components/chat/trace";
 import { Network } from "@/components/three";
-import { Button, Notice, Spinner } from "@/components/ui";
+import { Button, Notice, Spinner, useFieldId } from "@/components/ui";
 import { useConversation, useDataset, useWorkspace } from "@/lib/queries";
 import { useAsk, type LiveTurn } from "@/lib/use-ask";
 import Link from "next/link";
@@ -75,6 +75,7 @@ export default function ConversationPage() {
   const { data: workspace } = useWorkspace(ws);
   const editable = canEdit(workspace?.role);
   const [draft, setDraft] = useState("");
+  const questionId = useFieldId("question");
   const end = useRef<HTMLDivElement>(null);
   const messages = (conversation?.messages ?? []) as Message[];
   // Specialists whose latest event is "started": they are working right now.
@@ -165,12 +166,12 @@ export default function ConversationPage() {
       </section>
 
       <form onSubmit={onSubmit} className="sticky bottom-0 grid gap-2 bg-abyss pb-4 pt-2">
-        <label htmlFor="question" className="sr-only">
+        <label htmlFor={questionId} className="sr-only">
           Your question
         </label>
         <div className="flex items-end gap-3 rounded-xl border border-line-strong bg-deep p-2 focus-within:border-signal">
           <textarea
-            id="question"
+            id={questionId}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}

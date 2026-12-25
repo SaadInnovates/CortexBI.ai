@@ -13,6 +13,7 @@ from typing import Any, Protocol
 
 import httpx
 from pydantic import SecretStr
+from pymongo import MongoClient
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -41,8 +42,11 @@ class Services:
     # Per-agent providers (see ROLES); an agent without an entry uses ``llm``.
     llm_roles: dict[str, LLMProvider] = field(default_factory=dict)
     sandboxes: SandboxCache = field(default_factory=SandboxCache)
-    # Outgoing HTTP (Slack webhooks). None means the real network; tests install a mock transport.
+    # Outgoing HTTP (Slack webhooks, REST sources). None means the real network; tests install a
+    # mock transport.
     http_transport: httpx.AsyncBaseTransport | None = None
+    # How MongoDB sources connect (pymongo.MongoClient's signature); tests install mongomock.
+    mongo_factory: Callable[..., Any] = field(default=MongoClient)
 
     def llm_for(self, role: str) -> LLMProvider | None:
         return self.llm_roles.get(role, self.llm) if self.llm is not None else None

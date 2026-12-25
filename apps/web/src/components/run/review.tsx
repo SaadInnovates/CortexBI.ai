@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Notice } from "@/components/ui";
+import { Button, Notice, useFieldId } from "@/components/ui";
 import { useReview } from "@/lib/queries";
 import { useState, type FormEvent } from "react";
 
@@ -17,6 +17,7 @@ export function ReviewPanel({
 }) {
   const review = useReview(workspaceId, runId);
   const [changes, setChanges] = useState(false);
+  const feedbackId = useFieldId("feedback");
 
   function requestChanges(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -36,11 +37,11 @@ export function ReviewPanel({
         <p className="text-sm text-dim">An editor, admin or owner of this workspace can approve it.</p>
       ) : changes ? (
         <form onSubmit={requestChanges} className="grid grid-cols-1 gap-3">
-          <label htmlFor="feedback" className="text-sm text-mist">
+          <label htmlFor={feedbackId} className="text-sm text-mist">
             What should change? The summary will be rewritten with your notes, then come back for review.
           </label>
           <textarea
-            id="feedback"
+            id={feedbackId}
             name="feedback"
             required
             maxLength={4000}

@@ -18,12 +18,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cortexbi_core.analytics.alerts import detect_alerts
 from cortexbi_core.analytics.models import AnalysisResult
 
+from . import sources
 from .ai_usage import month_spend
 from .db import set_tenant, utcnow
 from .models import (
     Alert,
     AnalysisRun,
     AnalysisSchedule,
+    Connection,
     Dataset,
     DatasetStatus,
     DatasetVersion,
@@ -92,15 +94,22 @@ async def record_alerts(session: AsyncSession, run: AnalysisRun, result: Analysi
     return ids
 
 
-async def _raise_system_alert(
-    session: AsyncSession, schedule: AnalysisSchedule, title: str, body: str, fingerprint: str
+async def raise_system_alert(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    dataset_id: uuid.UUID,
+    title: str,
+    body: str,
+    fingerprint: str,
 ) -> None:
+    """An alert about CortexBI itself, such as a skipped scheduled run (raised once per fingerprint)."""
     await session.execute(
         insert(Alert)
         .values(
             id=uuid.uuid4(),
-            workspace_id=schedule.workspace_id,
-            dataset_id=schedule.dataset_id,
+            workspace_id=workspace_id,
+            dataset_id=dataset_id,
             kind="system",
             severity="info",
             title=title,
@@ -140,41 +149,71 @@ async def run_due_schedules(services: Services, now: datetime | None = None) -> 
     return queued
 
 
+async def queue_scheduled_run(
+    session: AsyncSession, services: Services, version: DatasetVersion, *, created_by: uuid.UUID | None
+) -> AnalysisRun:
+    run = AnalysisRun(
+        workspace_id=version.workspace_id,
+        dataset_id=version.dataset_id,
+        dataset_version_id=version.id,
+        params={"targets": {}, "sensitivity": "medium", "scheduled": True},
+        created_by=created_by,
+    )
+    session.add(run)
+    await session.commit()
+    await services.queue.enqueue("run_analysis", workspace_id=str(version.workspace_id), run_id=str(run.id))
+    log.info("schedule.queued", dataset_id=str(version.dataset_id), run_id=str(run.id))
+    return run
+
+
 async def _start_scheduled_run(
     session: AsyncSession, services: Services, schedule: AnalysisSchedule, now: datetime
 ) -> bool:
+    """Analyse the dataset's latest data. A connected dataset pulls fresh data first (the ingest job
+    queues the analysis when the pull is ready)."""
     dataset = await session.get(Dataset, schedule.dataset_id)
-    version = await session.scalar(
-        select(DatasetVersion)
-        .where(DatasetVersion.dataset_id == schedule.dataset_id)
-        .order_by(DatasetVersion.version.desc())
-        .limit(1)
-    )
-    if dataset is None or version is None or version.status != DatasetStatus.READY:
-        log.info("schedule.skipped_not_ready", dataset_id=str(schedule.dataset_id))
+    if dataset is None:
         return False
     budget = await session.scalar(
         select(Workspace.ai_monthly_budget_usd).where(Workspace.id == schedule.workspace_id)
     )
     if budget is not None and await month_spend(session, schedule.workspace_id, now) >= budget:
-        await _raise_system_alert(
+        await raise_system_alert(
             session,
-            schedule,
+            workspace_id=schedule.workspace_id,
+            dataset_id=schedule.dataset_id,
             title=f"Scheduled analysis of {dataset.name} skipped",
             body="This month's AI budget is used up. Raise it on the AI usage page to resume scheduled runs.",
             fingerprint=f"budget-skip:{now:%Y-%m}",
         )
         await session.commit()
         return False
-    run = AnalysisRun(
-        workspace_id=schedule.workspace_id,
-        dataset_id=schedule.dataset_id,
-        dataset_version_id=version.id,
-        params={"targets": {}, "sensitivity": "medium", "scheduled": True},
-        created_by=schedule.created_by,
+
+    connection = await session.get(Connection, dataset.connection_id) if dataset.connection_id else None
+    if connection is not None and dataset.source_query is not None:
+        if await sources.is_refreshing(session, dataset.id):
+            log.info("schedule.skipped_refreshing", dataset_id=str(dataset.id))
+            return False
+        pull = await sources.new_pull_version(session, dataset, connection)
+        await session.commit()
+        await services.queue.enqueue(
+            "ingest_dataset",
+            workspace_id=str(schedule.workspace_id),
+            version_id=str(pull.id),
+            then_analyse=True,
+            run_by=str(schedule.created_by) if schedule.created_by else None,
+        )
+        log.info("schedule.refreshing", dataset_id=str(dataset.id), version_id=str(pull.id))
+        return True
+
+    version = await session.scalar(
+        select(DatasetVersion)
+        .where(DatasetVersion.dataset_id == schedule.dataset_id, DatasetVersion.status == DatasetStatus.READY)
+        .order_by(DatasetVersion.version.desc())
+        .limit(1)
     )
-    session.add(run)
-    await session.commit()
-    await services.queue.enqueue("run_analysis", workspace_id=str(schedule.workspace_id), run_id=str(run.id))
-    log.info("schedule.queued", dataset_id=str(schedule.dataset_id), run_id=str(run.id))
+    if version is None:
+        log.info("schedule.skipped_not_ready", dataset_id=str(schedule.dataset_id))
+        return False
+    await queue_scheduled_run(session, services, version, created_by=schedule.created_by)
     return True

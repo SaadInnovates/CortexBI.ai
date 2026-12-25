@@ -4,12 +4,22 @@ import { DataTable } from "@/components/charts/charts";
 import { StatusLabel } from "@/components/app/status";
 import { DotColumns, type Bar } from "@/components/three";
 import { Button, Notice, PageHeader, Spinner } from "@/components/ui";
-import { ago, bytes } from "@/lib/format";
+import { ago, bytes, sentence } from "@/lib/format";
 import { ScheduleControl } from "@/components/alerts/schedule-control";
 import { ColumnRoles, type ProfileColumn } from "@/components/datasets/column-roles";
 import type { SemanticModel } from "@/lib/api/client";
-import { useDataset, usePreview, useRuns, useStartConversation, useStartRun, useWorkspace } from "@/lib/queries";
+import {
+  useDataset,
+  usePreview,
+  useRefreshDataset,
+  useRuns,
+  useStartConversation,
+  useStartRun,
+  useWorkspace,
+} from "@/lib/queries";
 import { canEdit } from "@/lib/roles";
+import { KIND_LABEL } from "@/lib/sources";
+import { RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
@@ -55,6 +65,7 @@ export default function DatasetPage() {
   const { data: runs } = useRuns(ws, datasetId);
   const startRun = useStartRun(ws);
   const ask = useStartConversation(ws);
+  const refresh = useRefreshDataset(ws, datasetId);
   const editor = canEdit(workspace?.role);
 
   if (isPending) return <Spinner label="Loading the dataset" />;
@@ -62,11 +73,32 @@ export default function DatasetPage() {
 
   const profile = version?.profile as { columns?: Column[] } | null | undefined;
   const model = version?.semantic_model as Semantic | null | undefined;
-  const actionError = startRun.error?.message ?? ask.error?.message;
+  const actionError = startRun.error?.message ?? ask.error?.message ?? refresh.error?.message;
+  const source = dataset.source;
+  const newer = dataset.newer_version;
+  const refreshing = newer?.status === "pending" || newer?.status === "ingesting";
+  const sourceName = source ? (source.connection_name ?? `a removed ${KIND_LABEL[source.kind]} source`) : "";
+  const orphaned = Boolean(source && !source.connection_id);
+  const refreshBlocked = !editor
+    ? "Viewers can't refresh data."
+    : orphaned
+      ? "Its data source was removed, so it can't be refreshed."
+      : undefined;
 
   return (
     <div className="grid grid-cols-1 gap-10">
       <PageHeader title={dataset.name}>
+        {source && (
+          <Button
+            tone="quiet"
+            disabled={Boolean(refreshBlocked) || refresh.isPending || refreshing}
+            title={refreshBlocked}
+            onClick={() => refresh.mutate()}
+          >
+            <RefreshCw aria-hidden className={`size-4 ${refreshing ? "motion-safe:animate-spin" : ""}`} />
+            {refreshing ? "Refreshing" : "Refresh data"}
+          </Button>
+        )}
         {ready && (
           <>
             <Button
@@ -97,22 +129,61 @@ export default function DatasetPage() {
       {version && (
         <section className="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm text-mist">
           <StatusLabel dataset={version.status} />
-          <span>{version.source_filename}</span>
+          <span>{source ? `From ${sourceName}: ${source.description}` : version.source_filename}</span>
           <span>{bytes(version.size_bytes)}</span>
           {version.row_count !== null && <span>{version.row_count.toLocaleString("en-US")} rows</span>}
           {version.column_count !== null && <span>{version.column_count} columns</span>}
-          <span>Uploaded {ago(version.created_at)}</span>
+          <span>
+            {source ? "Fetched" : "Uploaded"} {ago(version.created_at)}
+          </span>
         </section>
       )}
 
-      {version?.status === "failed" && (
-        <Notice>
-          We couldn&rsquo;t read this file{version.error ? `: ${version.error}` : "."} Check that it has a header row
-          and one record per row, then upload it again.
+      {refreshing && (
+        <Spinner
+          label={
+            source
+              ? `Fetching the latest rows from ${sourceName}. The current data stays in use until they're ready.`
+              : "Reading the new upload. The current version stays in use until it's ready."
+          }
+        />
+      )}
+      {orphaned && version?.status === "ready" && (
+        <Notice tone="info">
+          The data source this dataset came from was removed, so it can&rsquo;t be refreshed. Its{" "}
+          {version.row_count !== null ? `${version.row_count.toLocaleString("en-US")} rows` : "data"} stay available
+          for analyses and questions.
         </Notice>
       )}
+      {newer?.status === "failed" && version && !orphaned && (
+        <Notice tone="warning">
+          {source
+            ? `Couldn't refresh the data: ${sentence(newer.error ?? "the source didn't answer")} Analyses keep using the ${
+                version.row_count !== null ? `${version.row_count.toLocaleString("en-US")} rows` : "data"
+              } fetched ${ago(version.created_at)}.`
+            : `Couldn't read the newest upload, ${newer.source_filename}: ${sentence(newer.error ?? "the file is unreadable")} Analyses keep using version ${version.version}.`}
+        </Notice>
+      )}
+      {version?.status === "failed" &&
+        (source ? (
+          <Notice>
+            We couldn&rsquo;t import the data{version.error ? `: ${sentence(version.error)}` : "."} Fix the problem in the source or
+            on the Data sources page, then choose Refresh data.
+          </Notice>
+        ) : (
+          <Notice>
+            We couldn&rsquo;t read this file{version.error ? `: ${sentence(version.error)}` : "."} Check that it has a header row
+            and one record per row, then upload it again.
+          </Notice>
+        ))}
       {(version?.status === "pending" || version?.status === "ingesting") && (
-        <Spinner label="Reading the file and profiling each column. This usually takes a few seconds." />
+        <Spinner
+          label={
+            source
+              ? `Fetching the data from ${sourceName} and profiling each column.`
+              : "Reading the file and profiling each column. This usually takes a few seconds."
+          }
+        />
       )}
 
       {ready && (

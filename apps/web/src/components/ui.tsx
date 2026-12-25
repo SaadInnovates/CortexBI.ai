@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import { useId, type ComponentProps, type ReactNode } from "react";
 
 type Tone = "primary" | "quiet" | "danger";
 
@@ -25,6 +25,14 @@ export function LinkButton({
   return <Link className={`${base} ${tones[tone]} ${className}`} {...props} />;
 }
 
+/**
+ * A DOM id unique to this component instance. Pages you've visited stay mounted but hidden
+ * (cacheComponents), so a fixed id can appear twice and a label would point at the hidden copy.
+ */
+export function useFieldId(name: string): string {
+  return `${name}-${useId()}`;
+}
+
 export function Field({
   label,
   hint,
@@ -32,26 +40,27 @@ export function Field({
   id,
   ...props
 }: ComponentProps<"input"> & { label: string; hint?: string; error?: string; id: string }) {
-  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
+  const inputId = useFieldId(id);
+  const describedBy = [hint && `${inputId}-hint`, error && `${inputId}-error`].filter(Boolean).join(" ") || undefined;
   return (
-    <div className="grid gap-1.5">
-      <label htmlFor={id} className="text-sm text-mist">
+    <div className="grid content-start gap-1.5">
+      <label htmlFor={inputId} className="text-sm text-mist">
         {label}
       </label>
       <input
-        id={id}
+        id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         className="h-11 rounded-md border border-line-strong bg-deep px-3 text-frost placeholder:text-dim focus:border-signal focus:outline-none aria-invalid:border-danger"
         {...props}
       />
       {hint && (
-        <p id={`${id}-hint`} className="text-xs text-dim">
+        <p id={`${inputId}-hint`} className="text-xs text-dim">
           {hint}
         </p>
       )}
       {error && (
-        <p id={`${id}-error`} className="text-sm text-danger">
+        <p id={`${inputId}-error`} className="text-sm text-danger">
           {error}
         </p>
       )}
@@ -81,8 +90,15 @@ export function Spinner({ label = "Loading" }: { label?: string }) {
   );
 }
 
-export function Notice({ tone = "danger", children }: { tone?: "danger" | "info"; children: ReactNode }) {
-  const style = tone === "danger" ? "border-danger/40 text-danger bg-danger/5" : "border-line-strong text-mist bg-deep";
+const noticeTones = {
+  danger: "border-danger/40 text-danger bg-danger/5",
+  warning: "border-flare/50 text-frost bg-flare/5",
+  info: "border-line-strong text-mist bg-deep",
+};
+
+/** danger: something the person must fix; warning: it still works, but needs attention; info: just so you know. */
+export function Notice({ tone = "danger", children }: { tone?: keyof typeof noticeTones; children: ReactNode }) {
+  const style = noticeTones[tone];
   return (
     <p role={tone === "danger" ? "alert" : "status"} className={`rounded-md border px-3 py-2 text-sm ${style}`}>
       {children}

@@ -1,14 +1,12 @@
-"""Datasets: upload (async ingest), list/detail, semantic model, preview, delete."""
+"""Datasets: upload or import from a data source (async ingest), refresh, list/detail, semantic model,
+preview, delete."""
 
 from __future__ import annotations
 
-import json
-import math
 import tempfile
 import uuid
-from datetime import date, datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Request, UploadFile, status
 from sqlalchemy import func, select
@@ -18,33 +16,35 @@ from cortexbi_core.agents import modeler
 from cortexbi_core.agents.trace import Trace
 from cortexbi_core.analytics.models import DataProfile, SemanticModel
 from cortexbi_core.analytics.semantics import semantic_problems
+from cortexbi_core.connectors import KIND_LABELS, QUERY, ConnectorError, PostgresQuery, SourceQuery, postgres
 
-from .. import audit
+from .. import audit, sources
 from ..ai_usage import ensure_within_budget
 from ..db import utcnow
 from ..deps import AdminCtx, EditorCtx, ServicesDep, ViewerCtx, WorkspaceContext, client_ip
 from ..errors import AppError, Conflict, NotFound, PayloadTooLarge
 from ..ingest import detect_format, load_parquet
-from ..models import AiCall, Dataset, DatasetStatus, DatasetVersion
+from ..models import AiCall, Connection, Dataset, DatasetStatus, DatasetVersion
 from ..ratelimit import enforce
 from ..schemas import (
     ColumnSuggestionOut,
+    ConnectedDatasetIn,
     DatasetDetail,
     DatasetOut,
+    DatasetSource,
     DatasetVersionDetail,
     DatasetVersionOut,
     PreviewOut,
     SemanticSuggestionOut,
 )
 from ..services import Services
+from ..storage import dataset_prefix
+from .connections import SourceProblem, get_connection
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/datasets", tags=["datasets"])
 CHUNK = 1024 * 1024
 SNIFF_BYTES = 8192
-
-
-def dataset_prefix(workspace_id: uuid.UUID, dataset_id: uuid.UUID) -> str:
-    return f"workspaces/{workspace_id}/datasets/{dataset_id}"
+REFRESHES_PER_MINUTE = 10
 
 
 async def _get_dataset(ctx: WorkspaceContext, dataset_id: uuid.UUID) -> Dataset:
@@ -56,14 +56,49 @@ async def _get_dataset(ctx: WorkspaceContext, dataset_id: uuid.UUID) -> Dataset:
     return dataset
 
 
-async def latest_version(ctx: WorkspaceContext, dataset_id: uuid.UUID) -> DatasetVersion | None:
-    result = await ctx.session.scalar(
-        select(DatasetVersion)
-        .where(DatasetVersion.dataset_id == dataset_id, DatasetVersion.workspace_id == ctx.workspace_id)
-        .order_by(DatasetVersion.version.desc())
-        .limit(1)
+async def _newest_version(
+    ctx: WorkspaceContext, dataset_id: uuid.UUID, *, ready: bool = False
+) -> DatasetVersion | None:
+    query = select(DatasetVersion).where(
+        DatasetVersion.dataset_id == dataset_id, DatasetVersion.workspace_id == ctx.workspace_id
     )
+    if ready:
+        query = query.where(DatasetVersion.status == DatasetStatus.READY)
+    result = await ctx.session.scalar(query.order_by(DatasetVersion.version.desc()).limit(1))
     return result
+
+
+async def latest_version(ctx: WorkspaceContext, dataset_id: uuid.UUID) -> DatasetVersion | None:
+    """The version a dataset uses: its newest ready one. A newer upload or refresh that is still being
+    read, or that failed, doesn't replace good data. Before any version is ready, the newest one."""
+    return await _newest_version(ctx, dataset_id, ready=True) or await _newest_version(ctx, dataset_id)
+
+
+def _newer(current: DatasetVersion | None, newest: DatasetVersion | None) -> DatasetVersionOut | None:
+    if current is None or newest is None or newest.version <= current.version:
+        return None
+    return DatasetVersionOut.model_validate(newest)
+
+
+def _source(dataset: Dataset, names: dict[uuid.UUID, str]) -> DatasetSource | None:
+    if dataset.source_query is None:
+        return None
+    query = QUERY.validate_python(dataset.source_query)
+    connection_id = dataset.connection_id if dataset.connection_id in names else None
+    return DatasetSource(
+        connection_id=connection_id,
+        connection_name=names.get(connection_id) if connection_id else None,
+        kind=query.kind,
+        query=query,
+        description=query.describe(),
+    )
+
+
+async def _connection_names(ctx: WorkspaceContext) -> dict[uuid.UUID, str]:
+    rows = await ctx.session.execute(
+        select(Connection.id, Connection.name).where(Connection.workspace_id == ctx.workspace_id)
+    )
+    return {row.id: row.name for row in rows}
 
 
 async def _spool_upload(upload: UploadFile, limit: int, directory: Path) -> tuple[Path, int, bytes]:
@@ -157,7 +192,96 @@ async def upload_version(
     dataset_id: uuid.UUID, ctx: EditorCtx, services: ServicesDep, file: Annotated[UploadFile, File()]
 ) -> DatasetVersionOut:
     dataset = await _get_dataset(ctx, dataset_id)
+    if dataset.source_query is not None:
+        raise Conflict("This dataset is imported from a data source. Use Refresh data to update it.")
     return DatasetVersionOut.model_validate(await _create_version(ctx, services, dataset, file))
+
+
+def _check_query(query: SourceQuery, connection: Connection) -> None:
+    """Fail fast on what can be checked without connecting; the import job checks the rest."""
+    if query.kind != connection.kind:
+        label, source = KIND_LABELS[query.kind], KIND_LABELS[connection.kind]
+        raise SourceProblem(f"This query is for {label}, but the data source is {source}.")
+    if isinstance(query, PostgresQuery) and query.sql:
+        try:
+            postgres.check_query(query.sql)
+        except ConnectorError as error:
+            raise SourceProblem(str(error)) from error
+
+
+@router.post("/connected", status_code=status.HTTP_202_ACCEPTED)
+async def import_dataset(
+    body: ConnectedDatasetIn, request: Request, ctx: EditorCtx, services: ServicesDep
+) -> DatasetOut:
+    """Import a table, collection or API endpoint as a dataset. It is fetched in the background,
+    like an upload is read, and "Refresh data" fetches it again."""
+    connection = await get_connection(ctx, body.connection_id)
+    _check_query(body.query, connection)
+    dataset = Dataset(
+        workspace_id=ctx.workspace_id,
+        name=body.name.strip(),
+        description=body.description,
+        created_by=ctx.user.id,
+        connection_id=connection.id,
+        source_query=body.query.model_dump(mode="json"),
+    )
+    ctx.session.add(dataset)
+    await ctx.session.flush()
+    version = await sources.new_pull_version(ctx.session, dataset, connection)
+    audit.record(
+        ctx.session,
+        "dataset.imported",
+        actor_id=ctx.user.id,
+        workspace_id=ctx.workspace_id,
+        target_type="dataset",
+        target_id=dataset.id,
+        ip=client_ip(request),
+        connection_id=str(connection.id),
+        kind=connection.kind,
+    )
+    await ctx.session.commit()
+    await services.queue.enqueue(
+        "ingest_dataset", workspace_id=str(ctx.workspace_id), version_id=str(version.id)
+    )
+    return DatasetOut(
+        id=dataset.id,
+        name=dataset.name,
+        description=dataset.description,
+        created_at=dataset.created_at,
+        latest_version=DatasetVersionOut.model_validate(version),
+        source=_source(dataset, {connection.id: connection.name}),
+    )
+
+
+@router.post("/{dataset_id}/refresh", status_code=status.HTTP_202_ACCEPTED)
+async def refresh_dataset(
+    dataset_id: uuid.UUID, request: Request, ctx: EditorCtx, services: ServicesDep
+) -> DatasetVersionOut:
+    """Fetch the dataset's query again, as a new version."""
+    await enforce(services.redis, f"refresh:{ctx.workspace_id}", limit=REFRESHES_PER_MINUTE)
+    dataset = await _get_dataset(ctx, dataset_id)
+    if dataset.source_query is None:
+        raise Conflict("This dataset was uploaded as a file. Upload a new version to update it.")
+    if dataset.connection_id is None:
+        raise Conflict("This dataset's data source was deleted, so it can't be refreshed.")
+    if await sources.is_refreshing(ctx.session, dataset.id):
+        raise Conflict("This dataset is already being refreshed.")
+    connection = await get_connection(ctx, dataset.connection_id)
+    version = await sources.new_pull_version(ctx.session, dataset, connection)
+    audit.record(
+        ctx.session,
+        "dataset.refreshed",
+        actor_id=ctx.user.id,
+        workspace_id=ctx.workspace_id,
+        target_type="dataset",
+        target_id=dataset.id,
+        ip=client_ip(request),
+    )
+    await ctx.session.commit()
+    await services.queue.enqueue(
+        "ingest_dataset", workspace_id=str(ctx.workspace_id), version_id=str(version.id)
+    )
+    return DatasetVersionOut.model_validate(version)
 
 
 @router.get("")
@@ -169,25 +293,35 @@ async def list_datasets(ctx: ViewerCtx) -> list[DatasetOut]:
             .order_by(Dataset.created_at.desc())
         )
     ).all()
-    versions = (
-        await ctx.session.scalars(
-            select(DatasetVersion)
-            .where(DatasetVersion.workspace_id == ctx.workspace_id)
-            .ext(distinct_on(DatasetVersion.dataset_id))
-            .order_by(DatasetVersion.dataset_id, DatasetVersion.version.desc())
+    newest_per_dataset = (
+        select(DatasetVersion)
+        .where(DatasetVersion.workspace_id == ctx.workspace_id)
+        .ext(distinct_on(DatasetVersion.dataset_id))
+        .order_by(DatasetVersion.dataset_id, DatasetVersion.version.desc())
+    )
+    newest = {v.dataset_id: v for v in await ctx.session.scalars(newest_per_dataset)}
+    ready = {
+        v.dataset_id: v
+        for v in await ctx.session.scalars(
+            newest_per_dataset.where(DatasetVersion.status == DatasetStatus.READY)
         )
-    ).all()
-    latest = {v.dataset_id: v for v in versions}
-    return [
-        DatasetOut(
-            id=d.id,
-            name=d.name,
-            description=d.description,
-            created_at=d.created_at,
-            latest_version=DatasetVersionOut.model_validate(latest[d.id]) if d.id in latest else None,
+    }
+    names = await _connection_names(ctx)
+    out = []
+    for d in datasets:
+        current = ready.get(d.id) or newest.get(d.id)
+        out.append(
+            DatasetOut(
+                id=d.id,
+                name=d.name,
+                description=d.description,
+                created_at=d.created_at,
+                latest_version=DatasetVersionOut.model_validate(current) if current else None,
+                newer_version=_newer(current, newest.get(d.id)),
+                source=_source(d, names),
+            )
         )
-        for d in datasets
-    ]
+    return out
 
 
 @router.get("/{dataset_id}")
@@ -200,6 +334,8 @@ async def get_dataset(dataset_id: uuid.UUID, ctx: ViewerCtx) -> DatasetDetail:
         description=dataset.description,
         created_at=dataset.created_at,
         latest_version=DatasetVersionDetail.model_validate(version) if version else None,
+        newer_version=_newer(version, await _newest_version(ctx, dataset_id)),
+        source=_source(dataset, await _connection_names(ctx)),
     )
 
 
@@ -294,18 +430,6 @@ async def suggest_semantic_model(
     )
 
 
-def _json_safe(value: Any) -> Any:
-    if value is None or isinstance(value, (str, bool, int)):
-        return value
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    if isinstance(value, (datetime, date)):
-        return value.isoformat()
-    if hasattr(value, "item"):
-        return _json_safe(value.item())
-    return json.loads(json.dumps(value, default=str))
-
-
 @router.get("/{dataset_id}/preview")
 async def preview(
     dataset_id: uuid.UUID, ctx: ViewerCtx, services: ServicesDep, limit: int = 100
@@ -318,11 +442,8 @@ async def preview(
         local = Path(tmp) / "data.parquet"
         await services.storage.download_file(version.parquet_key, local)
         frame = load_parquet(local, limit=min(max(limit, 1), 1000))
-    frame = frame.astype(object).where(frame.notna(), None)
-    return PreviewOut(
-        columns=[str(c) for c in frame.columns],
-        rows=[{str(k): _json_safe(v) for k, v in row.items()} for row in frame.to_dict("records")],
-    )
+    columns, rows = sources.frame_rows(frame, len(frame))
+    return PreviewOut(columns=columns, rows=rows)
 
 
 @router.delete("/{dataset_id}", status_code=status.HTTP_204_NO_CONTENT)

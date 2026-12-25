@@ -1,5 +1,6 @@
 "use client";
 
+import { useFieldId } from "@/components/ui";
 import { ago } from "@/lib/format";
 import { useSchedule, useSetSchedule } from "@/lib/queries";
 
@@ -30,15 +31,16 @@ export function ScheduleControl({
 }) {
   const { data: schedule } = useSchedule(workspaceId, datasetId);
   const set = useSetSchedule(workspaceId, datasetId);
+  const selectId = useFieldId("schedule");
   if (!schedule) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      <label htmlFor="schedule" className="text-mist">
+      <label htmlFor={selectId} className="text-mist">
         Re-analyse
       </label>
       <select
-        id="schedule"
+        id={selectId}
         value={schedule.frequency}
         disabled={!editable || set.isPending}
         title={editable ? undefined : "Viewers can see the schedule but not change it."}

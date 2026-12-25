@@ -77,6 +77,15 @@ class Settings(BaseSettings):
 
     max_upload_bytes: int = 100 * 1024 * 1024
     max_ingest_rows: int = 5_000_000
+
+    # Data connectors (PostgreSQL, MongoDB, REST APIs). They connect only to public hosts over
+    # HTTPS unless these allow otherwise: turn them on for local development, where the source is a
+    # database in Docker on this machine. Never in a hosted deployment (SSRF).
+    connector_allow_private_hosts: bool = False
+    connector_allow_http: bool = False
+    connector_timeout_seconds: float = 30.0
+    connector_max_rows: int = 1_000_000
+    connector_max_bytes: int = 100 * 1024 * 1024
     auth_rate_limit_per_minute: int = 10
 
     @model_validator(mode="after")

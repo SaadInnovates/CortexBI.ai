@@ -8,6 +8,9 @@ import {
   unwrap,
   type ChannelIn,
   type ChannelUpdate,
+  type ConnectedDatasetIn,
+  type ConnectionIn,
+  type ConnectionUpdate,
   type DatasetDetail,
   type SemanticModel,
   type Schemas,
@@ -32,6 +35,8 @@ export const keys = {
   unread: (w: string) => ["alerts-unread", w] as const,
   schedule: (w: string, d: string) => ["schedule", w, d] as const,
   channels: (w: string) => ["channels", w] as const,
+  connections: (w: string) => ["connections", w] as const,
+  sourceList: (w: string, c: string) => ["source-list", w, c] as const,
 };
 
 export function useMe() {
@@ -55,16 +60,16 @@ export function useDatasets(workspaceId: string) {
     queryKey: keys.datasets(workspaceId),
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/datasets", { params: ws(workspaceId) })),
-    // Keep polling while any upload is still being processed.
+    // Keep polling while any upload or refresh is still being processed.
     refetchInterval: (query) =>
-      query.state.data?.some((d) => d.latest_version?.status === "ingesting" || d.latest_version?.status === "pending")
-        ? 2000
-        : false,
+      query.state.data?.some((d) => busy(d.latest_version?.status) || busy(d.newer_version?.status)) ? 2000 : false,
   });
 }
 
+const busy = (status: string | undefined) => status === "pending" || status === "ingesting";
+
 const settled = (d: DatasetDetail | undefined) =>
-  d?.latest_version?.status === "ready" || d?.latest_version?.status === "failed";
+  (d?.latest_version?.status === "ready" || d?.latest_version?.status === "failed") && !busy(d.newer_version?.status);
 
 export function useDataset(workspaceId: string, datasetId: string) {
   return useQuery({
@@ -568,4 +573,119 @@ export function useTestChannel(workspaceId: string) {
       }),
     ),
   );
+}
+
+// ---------------------------------------------------------------- data sources
+
+export function useConnections(workspaceId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.connections(workspaceId),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/connections", { params: ws(workspaceId) })),
+    enabled,
+  });
+}
+
+function useConnectionMutation<T, R>(workspaceId: string, fn: (arg: T) => Promise<R>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => client.invalidateQueries({ queryKey: keys.connections(workspaceId) }),
+  });
+}
+
+const connection = (workspaceId: string, id: string) => ({
+  params: { path: { workspace_id: workspaceId, connection_id: id } },
+});
+
+export function useCreateConnection(workspaceId: string) {
+  return useConnectionMutation(workspaceId, async (body: ConnectionIn) =>
+    unwrap(await api.POST("/api/v1/workspaces/{workspace_id}/connections", { params: ws(workspaceId), body })),
+  );
+}
+
+export function useUpdateConnection(workspaceId: string) {
+  return useConnectionMutation(workspaceId, async ({ id, ...body }: ConnectionUpdate & { id: string }) =>
+    unwrap(await api.PATCH("/api/v1/workspaces/{workspace_id}/connections/{connection_id}", { ...connection(workspaceId, id), body })),
+  );
+}
+
+export function useDeleteConnection(workspaceId: string) {
+  const client = useQueryClient();
+  return useConnectionMutation(workspaceId, async (id: string) => {
+    const { error, response } = await api.DELETE(
+      "/api/v1/workspaces/{workspace_id}/connections/{connection_id}",
+      connection(workspaceId, id),
+    );
+    if (error || !response.ok) throw new Error(problemMessage(error, "Couldn't remove this data source."));
+    await client.invalidateQueries({ queryKey: keys.datasets(workspaceId) });
+  });
+}
+
+/** Try settings before saving them (an answer, not an error, when they don't work). */
+export function useCheckSettings(workspaceId: string) {
+  return useMutation({
+    mutationFn: async (body: Schemas["ConnectionCheckIn"]) =>
+      unwrap(await api.POST("/api/v1/workspaces/{workspace_id}/connections/check", { params: ws(workspaceId), body })),
+  });
+}
+
+export function useCheckConnection(workspaceId: string) {
+  return useConnectionMutation(workspaceId, async (id: string) =>
+    unwrap(await api.POST("/api/v1/workspaces/{workspace_id}/connections/{connection_id}/check", connection(workspaceId, id))),
+  );
+}
+
+/** Tables or collections to import from. Connects live, so it is fetched once per visit. */
+export function useSourceList(workspaceId: string, connectionId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.sourceList(workspaceId, connectionId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/connections/{connection_id}/sources", connection(workspaceId, connectionId)),
+      ).items,
+    enabled,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+export function usePreviewSource(workspaceId: string, connectionId: string) {
+  return useMutation({
+    mutationFn: async (query: Schemas["SourcePreviewIn"]["query"]) =>
+      unwrap(
+        await api.POST("/api/v1/workspaces/{workspace_id}/connections/{connection_id}/preview", {
+          ...connection(workspaceId, connectionId),
+          body: { query },
+        }),
+      ),
+  });
+}
+
+export function useImportDataset(workspaceId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: ConnectedDatasetIn) =>
+      unwrap(await api.POST("/api/v1/workspaces/{workspace_id}/datasets/connected", { params: ws(workspaceId), body })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.datasets(workspaceId) });
+      void client.invalidateQueries({ queryKey: keys.connections(workspaceId) });
+    },
+  });
+}
+
+export function useRefreshDataset(workspaceId: string, datasetId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST("/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/refresh", {
+          params: { path: { workspace_id: workspaceId, dataset_id: datasetId } },
+        }),
+      ),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.dataset(workspaceId, datasetId) });
+      void client.invalidateQueries({ queryKey: keys.datasets(workspaceId) });
+    },
+  });
 }

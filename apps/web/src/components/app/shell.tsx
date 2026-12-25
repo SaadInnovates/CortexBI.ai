@@ -3,8 +3,10 @@
 import { Wordmark } from "@/components/ui";
 import { api } from "@/lib/api/client";
 import { useMe, useUnreadAlerts, useWorkspace, useWorkspaces } from "@/lib/queries";
+import { canEdit } from "@/lib/roles";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  Cable,
   ChevronsUpDown,
   Database,
   Bell,
@@ -97,6 +99,7 @@ export function Shell({ workspaceId, children }: { workspaceId: string; children
   const client = useQueryClient();
   const { data: me } = useMe();
   const { data: unread } = useUnreadAlerts(workspaceId);
+  const { data: workspace } = useWorkspace(workspaceId);
   const [menuOpen, setMenuOpen] = useState(false);
   const base = `/w/${workspaceId}`;
 
@@ -107,6 +110,9 @@ export function Shell({ workspaceId, children }: { workspaceId: string; children
       icon: Database,
       active: (p) => p === base || p.includes("/datasets/") || p.includes("/runs/"),
     },
+    ...(canEdit(workspace?.role)
+      ? [{ href: `${base}/sources`, label: "Data sources", icon: Cable, active: (p: string) => p.startsWith(`${base}/sources`) }]
+      : []),
     {
       href: `${base}/alerts`,
       label: "Alerts",
