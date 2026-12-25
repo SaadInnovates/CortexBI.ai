@@ -22,6 +22,7 @@ export const AGENT_LABEL: Record<string, string> = {
   chart_designer: "Chart designer",
   assistant: "Analyst",
   narrative: "Summary writer",
+  modeler: "Column roles",
 };
 
 const TOOL_LABEL: Record<string, string> = {

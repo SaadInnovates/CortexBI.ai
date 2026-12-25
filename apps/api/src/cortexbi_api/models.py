@@ -169,6 +169,11 @@ class DatasetVersion(IdMixin, TimestampMixin, Base):
     column_count: Mapped[int | None] = mapped_column(Integer)
     profile: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     semantic_model: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # The rule-based guess made at ingest, kept so AI suggestions always start from it.
+    semantic_guess: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Set when a person saves the column roles (or they were carried over from a confirmed version).
+    semantic_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    semantic_confirmed_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
     error: Mapped[str | None] = mapped_column(Text)
 
 
@@ -326,6 +331,21 @@ class AnalysisSchedule(Base):
     created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
 
 
+class AiCall(IdMixin, Base):
+    """AI work outside chat answers and analysis runs (e.g. column-role suggestions), so it counts
+    towards the workspace's usage report and monthly budget like everything else."""
+
+    __tablename__ = "ai_calls"
+    __table_args__ = (Index("ix_ai_calls_workspace_created", "workspace_id", "created_at"),)
+
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    purpose: Mapped[str] = mapped_column(String(32), nullable=False)
+    usage: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    target_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class NotificationChannel(IdMixin, Base):
     """Where a workspace's alerts are sent. ``secret`` is the encrypted webhook URL (see crypto.py)."""
 
@@ -358,6 +378,7 @@ TENANT_TABLES = (
     "dashboard_widgets",
     "alerts",
     "notification_channels",
+    "ai_calls",
 )
 # Tables that existed when RLS was first enabled (migration 0001); later migrations add their own.
 TENANT_TABLES_0001 = TENANT_TABLES[:4]

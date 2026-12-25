@@ -101,6 +101,7 @@ ROLES: dict[str, str] = {
     "data_analyst": "analyst",
     "chart_designer": "designer",
     "narrative": "narrative",
+    "modeler": "analyst",  # column-role suggestions: short and structured, so the analyst's model and key
 }
 
 

@@ -57,8 +57,9 @@ async def test_upload_ingest_preview_and_semantic_model(
     rejected = await client.put(
         f"/api/v1/workspaces/{ws}/datasets/{dataset['id']}/semantic-model", json=model
     )
-    assert rejected.status_code == 409
-    assert "not_a_column" in rejected.json()["detail"]
+    assert rejected.status_code == 422  # invalid roles are a validation problem, listed one by one
+    assert rejected.json()["type"].endswith("/invalid_semantic_model")
+    assert any("not_a_column" in p for p in rejected.json()["problems"])
 
 
 async def test_upload_validation(client: httpx.AsyncClient, register: Any, first_workspace: Any) -> None:

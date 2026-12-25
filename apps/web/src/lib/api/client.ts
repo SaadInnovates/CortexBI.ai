@@ -22,6 +22,9 @@ export type Schedule = Schemas["ScheduleOut"];
 export type Channel = Schemas["ChannelOut"];
 export type ChannelIn = Schemas["ChannelIn"];
 export type ChannelUpdate = Schemas["ChannelUpdate"];
+export type SemanticModel = Schemas["SemanticModel"];
+export type SemanticSuggestion = Schemas["SemanticSuggestionOut"];
+export type ColumnSuggestion = Schemas["ColumnSuggestionOut"];
 
 const AUTH_PATHS = ["/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/refresh"];
 

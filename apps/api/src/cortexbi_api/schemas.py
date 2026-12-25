@@ -128,6 +128,30 @@ class DatasetVersionOut(Schema):
 class DatasetVersionDetail(DatasetVersionOut):
     profile: dict[str, Any] | None
     semantic_model: dict[str, Any] | None
+    semantic_confirmed_at: datetime | None = None
+
+
+ColumnRoleName = Literal["time", "metric", "dimension", "entity", "identifier", "ignore"]
+
+
+class ColumnSuggestionOut(BaseModel):
+    column: str
+    role: ColumnRoleName
+    kind: Literal["revenue", "cost", "profit", "volume", "other"]
+    aggregation: Literal["sum", "mean"]
+    label: str | None
+    reason: str
+    changed: bool
+
+
+class SemanticSuggestionOut(BaseModel):
+    """A proposal only: nothing is saved until the editor PUTs a semantic model."""
+
+    semantic_model: dict[str, Any]
+    columns: list[ColumnSuggestionOut]
+    source: Literal["ai", "rules"]
+    note: str | None
+    cost_usd: float
 
 
 class DatasetOut(Schema):
@@ -237,6 +261,7 @@ class UsageDay(BaseModel):
     date: date
     chat_cost_usd: float
     analysis_cost_usd: float
+    other_cost_usd: float = 0.0  # column-role suggestions and other AI work
 
 
 class UsageBreakdown(BaseModel):

@@ -660,6 +660,75 @@
         "title": "ChatMessageOut",
         "type": "object"
       },
+      "ColumnSuggestionOut": {
+        "properties": {
+          "aggregation": {
+            "enum": [
+              "sum",
+              "mean"
+            ],
+            "title": "Aggregation",
+            "type": "string"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "revenue",
+              "cost",
+              "profit",
+              "volume",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "time",
+              "metric",
+              "dimension",
+              "entity",
+              "identifier",
+              "ignore"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column",
+          "role",
+          "kind",
+          "aggregation",
+          "label",
+          "reason",
+          "changed"
+        ],
+        "title": "ColumnSuggestionOut",
+        "type": "object"
+      },
       "ConversationDetail": {
         "properties": {
           "created_at": {
@@ -1100,6 +1169,18 @@
               }
             ],
             "title": "Row Count"
+          },
+          "semantic_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Semantic Confirmed At"
           },
           "semantic_model": {
             "anyOf": [
@@ -1985,6 +2066,55 @@
         "title": "SemanticModel",
         "type": "object"
       },
+      "SemanticSuggestionOut": {
+        "description": "A proposal only: nothing is saved until the editor PUTs a semantic model.",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnSuggestionOut"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "semantic_model": {
+            "additionalProperties": true,
+            "title": "Semantic Model",
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "ai",
+              "rules"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "semantic_model",
+          "columns",
+          "source",
+          "note",
+          "cost_usd"
+        ],
+        "title": "SemanticSuggestionOut",
+        "type": "object"
+      },
       "ShareOut": {
         "description": "The token appears only here, once; the server keeps just its hash.",
         "properties": {
@@ -2119,6 +2249,11 @@
             "format": "date",
             "title": "Date",
             "type": "string"
+          },
+          "other_cost_usd": {
+            "default": 0.0,
+            "title": "Other Cost Usd",
+            "type": "number"
           }
         },
         "required": [
@@ -4550,6 +4685,60 @@
           }
         },
         "summary": "Update Semantic Model",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/semantic-model/suggest": {
+      "post": {
+        "description": "Ask the AI what each column means. Returns a proposal; nothing is saved.",
+        "operationId": "suggest_semantic_model_api_v1_workspaces__workspace_id__datasets__dataset_id__semantic_model_suggest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SemanticSuggestionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest Semantic Model",
         "tags": [
           "datasets"
         ]

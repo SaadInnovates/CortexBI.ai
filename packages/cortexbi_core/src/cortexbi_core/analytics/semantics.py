@@ -16,10 +16,20 @@ LLM-assisted proposal on top of this deterministic baseline.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from typing import Literal
 
 import pandas as pd
 
-from .models import Aggregation, ColumnType, DataProfile, MetricKind, MetricSpec, SemanticModel
+from .models import (
+    Aggregation,
+    ColumnProfile,
+    ColumnType,
+    DataProfile,
+    MetricKind,
+    MetricSpec,
+    SemanticModel,
+)
 
 METRIC_HINTS: dict[MetricKind, tuple[str, ...]] = {
     MetricKind.REVENUE: ("revenue", "sales", "amount", "turnover", "gmv", "income", "mrr", "arr"),
@@ -126,3 +136,116 @@ def infer_semantic_model(frame: pd.DataFrame, profile: DataProfile) -> SemanticM
         entity_column=entity_column,
         identifier_columns=tuple(c for c in identifiers if c != entity_column),
     )
+
+
+# --------------------------------------------------------------------------- editing and validation
+
+Role = Literal["time", "metric", "dimension", "entity", "identifier", "ignore"]
+MAX_DIMENSION_VALUES = 200  # beyond this, grouping by the column produces an unreadable breakdown
+MAX_LABEL_LENGTH = 60
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnRole:
+    """One column's role, the shape the editor and the AI modeler work with."""
+
+    column: str
+    role: Role
+    kind: MetricKind = MetricKind.OTHER
+    aggregation: Aggregation = Aggregation.SUM
+    label: str | None = None
+
+
+def roles_from_model(model: SemanticModel, profile: DataProfile) -> list[ColumnRole]:
+    """Every profiled column with its role in ``model`` (unassigned columns are ``ignore``)."""
+    metrics = {m.column: m for m in model.metrics}
+    roles = []
+    for col in profile.columns:
+        name = col.name
+        if name in metrics:
+            m = metrics[name]
+            roles.append(ColumnRole(name, "metric", m.kind, m.aggregation, m.label))
+        elif name == model.time_column:
+            roles.append(ColumnRole(name, "time"))
+        elif name == model.entity_column:
+            roles.append(ColumnRole(name, "entity"))
+        elif name in model.dimensions:
+            roles.append(ColumnRole(name, "dimension"))
+        elif name in model.identifier_columns:
+            roles.append(ColumnRole(name, "identifier"))
+        else:
+            roles.append(ColumnRole(name, "ignore"))
+    return roles
+
+
+def model_from_roles(roles: list[ColumnRole]) -> SemanticModel:
+    def first(role: Role) -> str | None:
+        return next((r.column for r in roles if r.role == role), None)
+
+    metrics = [
+        MetricSpec(column=r.column, kind=r.kind, aggregation=r.aggregation, label=(r.label or None))
+        for r in roles
+        if r.role == "metric"
+    ]
+    kind_rank = {k: i for i, k in enumerate(METRIC_HINTS)}
+    metrics.sort(key=lambda m: kind_rank.get(m.kind, len(kind_rank)))  # primary metric first
+    return SemanticModel(
+        time_column=first("time"),
+        metrics=tuple(metrics),
+        dimensions=tuple(r.column for r in roles if r.role == "dimension"),
+        entity_column=first("entity"),
+        identifier_columns=tuple(r.column for r in roles if r.role == "identifier"),
+    )
+
+
+def role_problem(role: ColumnRole, column: ColumnProfile) -> str | None:
+    """Why ``column`` can't take ``role``, or None if it can."""
+    name = column.name
+    if role.role == "metric" and column.type is not ColumnType.NUMERIC:
+        return f"{name} holds {column.type.value} values, so it can't be a metric (metrics are numbers)"
+    if role.role == "time" and column.type is not ColumnType.DATETIME:
+        return f"{name} isn't a date column, so it can't be the time column"
+    if role.role == "dimension" and column.type is ColumnType.DATETIME:
+        return f"{name} is a date; use it as the time column rather than a group"
+    if role.role == "dimension" and column.distinct_count > MAX_DIMENSION_VALUES:
+        return f"{name} has {column.distinct_count:,} different values, too many to group by"
+    if role.label and len(role.label) > MAX_LABEL_LENGTH:
+        return f"The label for {name} is longer than {MAX_LABEL_LENGTH} characters"
+    return None
+
+
+def semantic_problems(model: SemanticModel, profile: DataProfile) -> list[str]:
+    """Everything wrong with a semantic model for this data, in plain words; empty means valid."""
+    columns = {c.name: c for c in profile.columns}
+    assigned: dict[str, list[str]] = {}
+    for role, names in (
+        ("time", [model.time_column] if model.time_column else []),
+        ("metric", list(model.metric_columns)),
+        ("dimension", list(model.dimensions)),
+        ("entity", [model.entity_column] if model.entity_column else []),
+        ("identifier", list(model.identifier_columns)),
+    ):
+        for name in names:
+            assigned.setdefault(name, []).append(role)
+
+    problems = [f"There is no column called {name}" for name in assigned if name not in columns]
+    problems += [
+        f"{name} is used as both {' and '.join(roles)}; give each column one role"
+        for name, roles in assigned.items()
+        if len(roles) > 1
+    ]
+    labels = {m.column: m for m in model.metrics}
+    for name, roles in assigned.items():
+        if name not in columns or len(roles) > 1:
+            continue
+        spec = labels.get(name)
+        candidate = ColumnRole(
+            name,
+            roles[0],  # type: ignore[arg-type]
+            spec.kind if spec else MetricKind.OTHER,
+            spec.aggregation if spec else Aggregation.SUM,
+            spec.label if spec else None,
+        )
+        if (problem := role_problem(candidate, columns[name])) is not None:
+            problems.append(problem)
+    return problems

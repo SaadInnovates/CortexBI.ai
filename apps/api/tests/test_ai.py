@@ -357,8 +357,10 @@ def test_each_agent_gets_its_own_model_and_key() -> None:
         designer_key="secondary",
     )
     roles = make_llm_roles(settings)
-    assert set(roles) == {"data_analyst", "chart_designer"}  # lead and summary keep the default provider
+    # Lead and summary keep the default provider; column-role suggestions follow the analyst's settings.
+    assert set(roles) == {"data_analyst", "chart_designer", "modeler"}
     analyst, designer = roles["data_analyst"], roles["chart_designer"]
+    assert roles["modeler"].model == analyst.model
     assert isinstance(analyst, GroqProvider)
     assert isinstance(designer, GroqProvider)
     assert (analyst.model, analyst._get_client().api_key) == ("openai/gpt-oss-20b", "gsk_primary_test")
@@ -412,7 +414,7 @@ def test_empty_env_lines_count_as_unset() -> None:
         analyst_key="secondary",
     )
     roles = make_llm_roles(settings)
-    assert set(roles) == {"data_analyst"}  # an empty LEAD_MODEL adds nothing
+    assert set(roles) == {"data_analyst", "modeler"}  # an empty LEAD_MODEL adds nothing
     analyst = roles["data_analyst"]
     assert isinstance(analyst, GroqProvider)
     assert analyst._get_client().api_key == "gsk_primary_test"  # empty second key: fall back

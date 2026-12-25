@@ -20,17 +20,19 @@ import structlog
 from anyio import from_thread
 from arq import cron
 from arq.connections import RedisSettings
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cortexbi_core.agents.llm import Usage
 from cortexbi_core.agents.narrative import PROVIDER_ERROR, Narrative, template_narrative, write_narrative
 from cortexbi_core.agents.trace import Trace
 from cortexbi_core.analytics import AnalysisOptions, analyze
-from cortexbi_core.analytics.models import AnalysisResult, SemanticModel
+from cortexbi_core.analytics.models import AnalysisResult, DataProfile, SemanticModel
+from cortexbi_core.analytics.semantics import semantic_problems
 
 from . import notify
 from .alerting import record_alerts, run_due_schedules
-from .db import set_tenant
+from .db import set_tenant, utcnow
 from .events import emit
 from .ingest import load_parquet, normalise, read_frame
 from .models import AnalysisRun, DatasetStatus, DatasetVersion, ReviewPolicy, RunStatus, Workspace
@@ -83,10 +85,42 @@ async def ingest_dataset(ctx: dict[str, Any], *, workspace_id: str, version_id: 
         version.parquet_key = parquet_key
         version.row_count, version.column_count = profile.row_count, profile.column_count
         version.profile = profile.model_dump(mode="json")
-        version.semantic_model = model.model_dump(mode="json")
+        version.semantic_guess = model.model_dump(mode="json")
+        version.semantic_model = version.semantic_guess
+        if (confirmed := await _confirmed_roles_that_fit(session, version, profile)) is not None:
+            previous, data = confirmed
+            version.semantic_model = data
+            version.semantic_confirmed_at = utcnow()
+            version.semantic_confirmed_by = previous.semantic_confirmed_by
         version.error = None
         await session.commit()
         log.info("ingest.done", version_id=version_id, rows=profile.row_count)
+
+
+async def _confirmed_roles_that_fit(
+    session: AsyncSession, version: DatasetVersion, profile: DataProfile
+) -> tuple[DatasetVersion, dict[str, Any]] | None:
+    """The previous version's confirmed column roles, if they are still valid for the new data.
+
+    Confirm once: re-uploading a monthly export keeps the roles someone checked, unless the columns
+    changed in a way that breaks them (then the new rule-based guess is used, unconfirmed).
+    """
+    previous = await session.scalar(
+        select(DatasetVersion)
+        .where(
+            DatasetVersion.dataset_id == version.dataset_id,
+            DatasetVersion.version < version.version,
+            DatasetVersion.semantic_confirmed_at.is_not(None),
+        )
+        .order_by(DatasetVersion.version.desc())
+        .limit(1)
+    )
+    if previous is None or previous.semantic_model is None:
+        return None
+    model = SemanticModel.model_validate(previous.semantic_model)
+    if semantic_problems(model, profile):
+        return None
+    return previous, previous.semantic_model
 
 
 async def run_analysis(ctx: dict[str, Any], *, workspace_id: str, run_id: str) -> None:

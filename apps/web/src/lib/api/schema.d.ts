@@ -521,6 +521,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/semantic-model/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest Semantic Model
+         * @description Ask the AI what each column means. Returns a proposal; nothing is saved.
+         */
+        post: operations["suggest_semantic_model_api_v1_workspaces__workspace_id__datasets__dataset_id__semantic_model_suggest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/versions": {
         parameters: {
             query?: never;
@@ -961,6 +981,32 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** ColumnSuggestionOut */
+        ColumnSuggestionOut: {
+            /**
+             * Aggregation
+             * @enum {string}
+             */
+            aggregation: "sum" | "mean";
+            /** Changed */
+            changed: boolean;
+            /** Column */
+            column: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "revenue" | "cost" | "profit" | "volume" | "other";
+            /** Label */
+            label: string | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "time" | "metric" | "dimension" | "entity" | "identifier" | "ignore";
+        };
         /** ConversationDetail */
         ConversationDetail: {
             /**
@@ -1166,6 +1212,8 @@ export interface components {
             } | null;
             /** Row Count */
             row_count: number | null;
+            /** Semantic Confirmed At */
+            semantic_confirmed_at?: string | null;
             /** Semantic Model */
             semantic_model: {
                 [key: string]: unknown;
@@ -1508,6 +1556,27 @@ export interface components {
             time_column?: string | null;
         };
         /**
+         * SemanticSuggestionOut
+         * @description A proposal only: nothing is saved until the editor PUTs a semantic model.
+         */
+        SemanticSuggestionOut: {
+            /** Columns */
+            columns: components["schemas"]["ColumnSuggestionOut"][];
+            /** Cost Usd */
+            cost_usd: number;
+            /** Note */
+            note: string | null;
+            /** Semantic Model */
+            semantic_model: {
+                [key: string]: unknown;
+            };
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "ai" | "rules";
+        };
+        /**
          * ShareOut
          * @description The token appears only here, once; the server keeps just its hash.
          */
@@ -1569,6 +1638,11 @@ export interface components {
              * Format: date
              */
             date: string;
+            /**
+             * Other Cost Usd
+             * @default 0
+             */
+            other_cost_usd: number;
         };
         /** UsageTotals */
         UsageTotals: {
@@ -3001,6 +3075,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetVersionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_semantic_model_api_v1_workspaces__workspace_id__datasets__dataset_id__semantic_model_suggest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SemanticSuggestionOut"];
                 };
             };
             /** @description Validation Error */

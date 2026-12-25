@@ -1,9 +1,10 @@
 """AI spend per workspace: month-to-date total, the budget check and the usage report.
 
 Every chat answer stores its usage (and a per-call trace) on the assistant
-message; every analysis run stores the summary's usage on the run. The report
-reads both for a time window. Rows written before traces existed still count:
-their totals become one synthetic trace entry.
+message; every analysis run stores the summary's usage on the run; other AI work
+(column-role suggestions) is an ``ai_calls`` row. The report reads all three for a
+window. Rows written before traces existed still count: their totals become one
+synthetic trace entry.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from cortexbi_core.agents.trace import summarize
 
 from .db import utcnow
 from .errors import BudgetExceeded
-from .models import AnalysisRun, ChatMessage, Workspace
+from .models import AiCall, AnalysisRun, ChatMessage, Workspace
 
 MAX_DAYS = 90
 
@@ -40,7 +41,12 @@ async def month_spend(session: AsyncSession, workspace_id: uuid.UUID, now: datet
             AnalysisRun.workspace_id == workspace_id, AnalysisRun.created_at >= start
         )
     )
-    return round(float(chat or 0.0) + float(runs or 0.0), 6)
+    other = await session.scalar(
+        select(func.coalesce(func.sum(AiCall.usage["cost_usd"].as_float()), 0.0)).where(
+            AiCall.workspace_id == workspace_id, AiCall.created_at >= start
+        )
+    )
+    return round(float(chat or 0.0) + float(runs or 0.0) + float(other or 0.0), 6)
 
 
 async def ensure_within_budget(session: AsyncSession, workspace_id: uuid.UUID) -> None:
@@ -99,8 +105,17 @@ async def usage_report(session: AsyncSession, workspace_id: uuid.UUID, days: int
         )
     ).all()
 
+    other_rows = (
+        await session.execute(
+            select(AiCall.created_at, AiCall.usage, AiCall.purpose).where(
+                AiCall.workspace_id == workspace_id, AiCall.created_at >= since
+            )
+        )
+    ).all()
+
     daily: dict[date, dict[str, Any]] = {
-        first_day + timedelta(days=i): {"chat_cost_usd": 0.0, "analysis_cost_usd": 0.0} for i in range(days)
+        first_day + timedelta(days=i): {"chat_cost_usd": 0.0, "analysis_cost_usd": 0.0, "other_cost_usd": 0.0}
+        for i in range(days)
     }
     entries: list[dict[str, Any]] = []
     totals = {"cost_usd": 0.0, "calls": 0, "input_tokens": 0, "output_tokens": 0, "answers": 0, "analyses": 0}
@@ -125,6 +140,8 @@ async def usage_report(session: AsyncSession, workspace_id: uuid.UUID, days: int
         if (usage or {}).get("calls"):
             totals["analyses"] += 1
         add(created, usage or {}, "analysis", "narrative")
+    for created, usage, purpose in other_rows:
+        add(created, usage or {}, "other", purpose)
 
     budget = await session.scalar(select(Workspace.ai_monthly_budget_usd).where(Workspace.id == workspace_id))
     month_to_date = await month_spend(session, workspace_id, now)

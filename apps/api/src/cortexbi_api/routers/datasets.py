@@ -14,14 +14,28 @@ from fastapi import APIRouter, File, Form, Request, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 
-from cortexbi_core.analytics.models import SemanticModel
+from cortexbi_core.agents import modeler
+from cortexbi_core.agents.trace import Trace
+from cortexbi_core.analytics.models import DataProfile, SemanticModel
+from cortexbi_core.analytics.semantics import semantic_problems
 
 from .. import audit
+from ..ai_usage import ensure_within_budget
+from ..db import utcnow
 from ..deps import AdminCtx, EditorCtx, ServicesDep, ViewerCtx, WorkspaceContext, client_ip
-from ..errors import Conflict, NotFound, PayloadTooLarge
+from ..errors import AppError, Conflict, NotFound, PayloadTooLarge
 from ..ingest import detect_format, load_parquet
-from ..models import Dataset, DatasetStatus, DatasetVersion
-from ..schemas import DatasetDetail, DatasetOut, DatasetVersionDetail, DatasetVersionOut, PreviewOut
+from ..models import AiCall, Dataset, DatasetStatus, DatasetVersion
+from ..ratelimit import enforce
+from ..schemas import (
+    ColumnSuggestionOut,
+    DatasetDetail,
+    DatasetOut,
+    DatasetVersionDetail,
+    DatasetVersionOut,
+    PreviewOut,
+    SemanticSuggestionOut,
+)
 from ..services import Services
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/datasets", tags=["datasets"])
@@ -197,16 +211,10 @@ async def update_semantic_model(
     version = await latest_version(ctx, dataset_id)
     if version is None or version.status != DatasetStatus.READY or version.profile is None:
         raise Conflict("The dataset is not ready yet")
-    columns = {c["name"] for c in version.profile["columns"]}
-    referenced = {
-        *(m.column for m in body.metrics),
-        *body.dimensions,
-        *body.identifier_columns,
-        *(c for c in (body.time_column, body.entity_column) if c),
-    }
-    if unknown := sorted(referenced - columns):
-        raise Conflict(f"Unknown columns: {', '.join(unknown)}")
+    if problems := semantic_problems(body, DataProfile.model_validate(version.profile)):
+        raise InvalidSemanticModel("; ".join(problems), problems=problems)
     version.semantic_model = body.model_dump(mode="json")
+    version.semantic_confirmed_at, version.semantic_confirmed_by = utcnow(), ctx.user.id
     audit.record(
         ctx.session,
         "dataset.semantic_model_updated",
@@ -218,6 +226,72 @@ async def update_semantic_model(
     )
     await ctx.session.commit()
     return DatasetVersionDetail.model_validate(version)
+
+
+class InvalidSemanticModel(AppError):  # noqa: N818 - a problem document, named like the others
+    status, code, title = 422, "invalid_semantic_model", "These column roles don't fit the data"
+
+
+SUGGESTIONS_PER_MINUTE = 6
+
+
+@router.post("/{dataset_id}/semantic-model/suggest")
+async def suggest_semantic_model(
+    dataset_id: uuid.UUID, ctx: EditorCtx, services: ServicesDep
+) -> SemanticSuggestionOut:
+    """Ask the AI what each column means. Returns a proposal; nothing is saved."""
+    await _get_dataset(ctx, dataset_id)
+    version = await latest_version(ctx, dataset_id)
+    if version is None or version.status != DatasetStatus.READY or version.profile is None:
+        raise Conflict("The dataset is not ready yet")
+    await enforce(services.redis, f"semantic-suggest:{ctx.workspace_id}", limit=SUGGESTIONS_PER_MINUTE)
+    provider = services.llm_for("modeler")
+    if provider is not None:
+        await ensure_within_budget(ctx.session, ctx.workspace_id)
+
+    profile = DataProfile.model_validate(version.profile)
+    current = SemanticModel.model_validate(version.semantic_model) if version.semantic_model else None
+    baseline = SemanticModel.model_validate(version.semantic_guess) if version.semantic_guess else current
+    trace = Trace()
+    suggestion = await modeler.suggest_semantic_model(
+        trace.wrap(provider, "modeler") if provider is not None else None,
+        profile,
+        baseline or SemanticModel(),
+        current,
+    )
+    if suggestion.usage.calls:
+        ctx.session.add(
+            AiCall(
+                workspace_id=ctx.workspace_id,
+                purpose="modeler",
+                usage={
+                    **suggestion.usage.as_dict(),
+                    "model": provider.model if provider else None,
+                    "trace": trace.as_list(),
+                },
+                target_id=dataset_id,
+                created_by=ctx.user.id,
+            )
+        )
+        await ctx.session.commit()
+    return SemanticSuggestionOut(
+        semantic_model=suggestion.model.model_dump(mode="json"),
+        columns=[
+            ColumnSuggestionOut(
+                column=c.column,
+                role=c.role,
+                kind=c.kind.value,
+                aggregation=c.aggregation.value,
+                label=c.label,
+                reason=c.reason,
+                changed=c.changed,
+            )
+            for c in suggestion.columns
+        ],
+        source=suggestion.source,
+        note=suggestion.note,
+        cost_usd=suggestion.usage.cost_usd,
+    )
 
 
 def _json_safe(value: Any) -> Any:

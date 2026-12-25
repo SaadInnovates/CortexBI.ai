@@ -6,12 +6,14 @@ import { DotColumns, type Bar } from "@/components/three";
 import { Button, Notice, PageHeader, Spinner } from "@/components/ui";
 import { ago, bytes } from "@/lib/format";
 import { ScheduleControl } from "@/components/alerts/schedule-control";
+import { ColumnRoles, type ProfileColumn } from "@/components/datasets/column-roles";
+import type { SemanticModel } from "@/lib/api/client";
 import { useDataset, usePreview, useRuns, useStartConversation, useStartRun, useWorkspace } from "@/lib/queries";
 import { canEdit } from "@/lib/roles";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
-type Column = { name: string; type: string; null_ratio: number; distinct_count: number; sample_values?: unknown[] };
+type Column = ProfileColumn;
 type Semantic = {
   time_column?: string | null;
   entity_column?: string | null;
@@ -143,11 +145,20 @@ export default function DatasetPage() {
             )}
           </section>
 
-          {profile?.columns && (
-            <section aria-labelledby="columns" className="grid grid-cols-1 gap-4">
-              <h2 id="columns" className="text-lg font-semibold">
-                Columns
-              </h2>
+          {profile?.columns && version && (
+            <ColumnRoles
+              key={version.id}
+              workspaceId={ws}
+              datasetId={datasetId}
+              columns={profile.columns}
+              saved={version.semantic_model as SemanticModel | null}
+              confirmedAt={version.semantic_confirmed_at}
+              editable={editor}
+              running={startRun.isPending}
+              onRunAnalysis={() =>
+                startRun.mutate(datasetId, { onSuccess: (run) => router.push(`/w/${ws}/runs/${run.id}`) })
+              }
+            >
               <figure className="grid gap-1">
                 <DotColumns className="h-48 sm:h-56" bars={columnBars(profile.columns, model)} />
                 <figcaption className="text-xs text-dim">
@@ -155,18 +166,7 @@ export default function DatasetPage() {
                   violet bars are categories, grey bars are identifiers and other columns.
                 </figcaption>
               </figure>
-              <DataTable
-                caption="Columns, their detected type and role"
-                columns={["Column", "Type", "Role", "Missing", "Distinct values"]}
-                rows={profile.columns.map((c) => ({
-                  Column: c.name,
-                  Type: c.type,
-                  Role: roleOf(c.name, model),
-                  Missing: `${(c.null_ratio * 100).toFixed(1)}%`,
-                  "Distinct values": c.distinct_count,
-                }))}
-              />
-            </section>
+            </ColumnRoles>
           )}
 
           {preview && (

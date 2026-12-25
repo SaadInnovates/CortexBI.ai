@@ -9,6 +9,7 @@ import {
   type ChannelIn,
   type ChannelUpdate,
   type DatasetDetail,
+  type SemanticModel,
   type Schemas,
 } from "./api/client";
 
@@ -476,6 +477,42 @@ export function useSetSchedule(workspaceId: string, datasetId: string) {
         }),
       ),
     onSuccess: (data) => client.setQueryData(keys.schedule(workspaceId, datasetId), data),
+  });
+}
+
+// ---------------------------------------------------------------- column roles
+
+/** Ask the AI what each column means. A proposal only: nothing is saved. */
+export function useSuggestColumnRoles(workspaceId: string, datasetId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST("/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/semantic-model/suggest", {
+          params: { path: { workspace_id: workspaceId, dataset_id: datasetId } },
+        }),
+      ),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["usage", workspaceId] }),
+  });
+}
+
+export function useSaveColumnRoles(workspaceId: string, datasetId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (model: SemanticModel) =>
+      unwrap(
+        await api.PUT("/api/v1/workspaces/{workspace_id}/datasets/{dataset_id}/semantic-model", {
+          params: { path: { workspace_id: workspaceId, dataset_id: datasetId } },
+          body: model,
+        }),
+      ),
+    onSuccess: (version) => {
+      // Show the saved roles at once; the refetch then confirms them.
+      client.setQueryData<DatasetDetail>(keys.dataset(workspaceId, datasetId), (old) =>
+        old ? { ...old, latest_version: version } : old,
+      );
+      return client.invalidateQueries({ queryKey: keys.dataset(workspaceId, datasetId) });
+    },
   });
 }
 

@@ -91,12 +91,18 @@ function DailyChart({ usage }: { usage: AiUsage }) {
         axisLabel: { color: "#5f6d86", formatter: (v: number) => money(v) },
       },
       series: [
-        { ...bar, name: "Questions", data: usage.daily.map((d) => d.chat_cost_usd), itemStyle: { ...bar.itemStyle, color: "#43d3ee" } },
+        { ...bar, name: "Questions", data: usage.daily.map((d) => d.chat_cost_usd), itemStyle: { ...bar.itemStyle, color: "#06aec7" } },
+        {
+          ...bar,
+          name: "Column roles",
+          data: usage.daily.map((d) => d.other_cost_usd ?? 0),
+          itemStyle: { ...bar.itemStyle, color: "#d18b0a" },
+        },
         {
           ...bar,
           name: "Analysis summaries",
           data: usage.daily.map((d) => d.analysis_cost_usd),
-          itemStyle: { ...bar.itemStyle, color: "#a291f7", borderRadius: [3, 3, 0, 0] },
+          itemStyle: { ...bar.itemStyle, color: "#9280e5", borderRadius: [3, 3, 0, 0] },
         },
       ],
     };
