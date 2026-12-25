@@ -23,6 +23,7 @@ from .routers import (
     connections,
     dashboards,
     datasets,
+    invitations,
     notifications,
     runs,
     workspaces,
@@ -125,6 +126,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         alerts.schedules,
         notifications.router,
         connections.router,
+        invitations.router,
+        invitations.public,
     ):
         api.include_router(router)
     app.include_router(api)

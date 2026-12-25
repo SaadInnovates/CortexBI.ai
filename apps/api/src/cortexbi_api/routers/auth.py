@@ -16,7 +16,7 @@ from fastapi import APIRouter, Request, Response, status
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
-from .. import audit
+from .. import audit, invites
 from ..deps import ACCESS_COOKIE, REFRESH_COOKIE, CurrentUser, ServicesDep, SessionDep, client_ip
 from ..errors import Conflict, Unauthorized
 from ..models import Membership, RefreshToken, Role, User, Workspace
@@ -95,13 +95,18 @@ async def register(
         await session.rollback()
         raise Conflict("An account with this email already exists") from error
 
-    workspace = Workspace(name=f"{body.name}'s workspace", slug=slugify(body.name), created_by=user.id)
-    session.add(workspace)
-    await session.flush()
-    session.add(Membership(workspace_id=workspace.id, user_id=user.id, role=Role.OWNER))
-    audit.record(
-        session, "user.registered", actor_id=user.id, workspace_id=workspace.id, ip=client_ip(request)
-    )
+    # Signing up from an invitation joins that workspace; anyone else gets a workspace of their own.
+    joined = None
+    if body.invitation_token:
+        invitation = await invites.find(session, body.invitation_token)
+        joined = await invites.accept(session, invitation, user, ip=client_ip(request))
+    if joined is None:
+        workspace = Workspace(name=f"{body.name}'s workspace", slug=slugify(body.name), created_by=user.id)
+        session.add(workspace)
+        await session.flush()
+        session.add(Membership(workspace_id=workspace.id, user_id=user.id, role=Role.OWNER))
+        joined = workspace.id
+    audit.record(session, "user.registered", actor_id=user.id, workspace_id=joined, ip=client_ip(request))
     return await _issue(services, session, user, response, family=uuid.uuid4())
 
 

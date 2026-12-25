@@ -24,6 +24,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from cortexbi_api import jobs
+from cortexbi_api.mail import MemoryMailer
 from cortexbi_api.main import create_app
 from cortexbi_api.services import InlineQueue, Services, build_services
 from cortexbi_api.settings import Settings
@@ -105,9 +106,11 @@ async def services(migrated: None, settings: Settings) -> AsyncIterator[Services
             "run_analysis": jobs.run_analysis,
             "revise_narrative": jobs.revise_narrative,
             "deliver_alerts": jobs.deliver_alerts,
+            "send_email": jobs.send_email,
         }
     )
     built = await build_services(settings, queue=queue)
+    built.mailer = MemoryMailer()
     queue.context["services"] = built
     await built.redis.flushdb()
     yield built

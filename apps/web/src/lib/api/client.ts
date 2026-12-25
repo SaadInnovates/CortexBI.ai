@@ -31,6 +31,10 @@ export type ConnectionUpdate = Schemas["ConnectionUpdate"];
 export type ConnectedDatasetIn = Schemas["ConnectedDatasetIn"];
 export type SourcePreview = Schemas["SourcePreviewOut"];
 export type DatasetSource = Schemas["DatasetSource"];
+export type Member = Schemas["MemberOut"];
+export type Role = Schemas["MemberOut"]["role"];
+export type Invitation = Schemas["InvitationOut"];
+export type InvitationPreview = Schemas["InvitationPreview"];
 
 const AUTH_PATHS = ["/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/refresh"];
 

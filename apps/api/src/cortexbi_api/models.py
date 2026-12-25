@@ -125,6 +125,26 @@ class Membership(IdMixin, TimestampMixin, Base):
     role: Mapped[Role] = mapped_column(String(16), nullable=False)
 
 
+class Invitation(IdMixin, Base):
+    """An emailed invitation to join a workspace, for people with or without an account.
+
+    Not a tenant table: whoever opens the link isn't a member yet, so the token's hash is what
+    finds the row (like share links and refresh tokens). The token itself is never stored.
+    """
+
+    __tablename__ = "invitations"
+    __table_args__ = (UniqueConstraint("workspace_id", "email", name="uq_invitations_workspace_email"),)
+
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    role: Mapped[Role] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    invited_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
     __table_args__ = (Index("ix_audit_log_workspace_created", "workspace_id", "created_at"),)

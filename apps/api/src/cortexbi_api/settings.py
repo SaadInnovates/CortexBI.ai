@@ -88,6 +88,17 @@ class Settings(BaseSettings):
     connector_max_bytes: int = 100 * 1024 * 1024
     auth_rate_limit_per_minute: int = 10
 
+    # Outgoing email (invitations; later alerts and reports). Without SMTP_HOST nothing is sent
+    # and admins copy invitation links by hand. Locally, `docker compose up mailpit` and set
+    # SMTP_HOST=localhost, SMTP_PORT=1025, SMTP_SECURITY=none, then read mail at localhost:8025.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    mail_from: str = "CortexBI <no-reply@cortexbi.local>"
+    invitation_ttl_days: int = 7
+
     @model_validator(mode="after")
     def _production_requires_real_secrets(self) -> Settings:
         if self.env == "production":

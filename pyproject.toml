@@ -48,6 +48,8 @@ ignore = ["PLR0913", "PLR2004"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "PLR2004", "PLR0917"]  # pytest fixtures are positional by design
 "tests/**" = ["S101", "PLR2004", "PLR0917"]
+# An email body is an HTML document with inline styles; its lines are as long as the markup needs.
+"apps/api/src/cortexbi_api/mail.py" = ["E501"]
 # Identifiers go through quote_ident, grains/aggregations are enum-validated and
 # values are bound parameters; see the module docstring.
 "packages/cortexbi_core/src/cortexbi_core/analytics/engine.py" = ["S608"]

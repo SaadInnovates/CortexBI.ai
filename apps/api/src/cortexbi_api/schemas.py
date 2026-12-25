@@ -26,6 +26,8 @@ class RegisterIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     # Upper bound stops multi-megabyte passwords from being used to burn argon2 CPU.
     password: str = Field(min_length=10, max_length=128)
+    # From an invitation link: join that workspace instead of getting an empty one of your own.
+    invitation_token: str | None = Field(None, max_length=64)
 
     @field_validator("email")
     @classmethod
@@ -90,6 +92,45 @@ class MemberIn(BaseModel):
 
 class RoleIn(BaseModel):
     role: Role
+
+
+class InvitationIn(BaseModel):
+    email: EmailStr
+    role: Role = Role.VIEWER
+
+    @field_validator("email")
+    @classmethod
+    def _lower(cls, value: str) -> str:
+        return value.lower()
+
+
+class InvitationOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    role: Role
+    invited_by_name: str | None
+    sent_at: datetime
+    expires_at: datetime
+    expired: bool
+    # Only right after creating or resending: the link itself, for sharing it another way.
+    link: str | None = None
+    # Whether an email went out (false when the server has no SMTP settings).
+    emailed: bool = False
+
+
+class InvitationPreview(BaseModel):
+    """What the invitation page shows to whoever holds the link."""
+
+    workspace_name: str
+    invited_by_name: str | None
+    email: str
+    role: Role
+    expired: bool
+    account_exists: bool
+
+
+class AcceptedOut(BaseModel):
+    workspace_id: uuid.UUID
 
 
 class MemberOut(BaseModel):

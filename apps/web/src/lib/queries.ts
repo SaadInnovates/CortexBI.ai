@@ -37,6 +37,9 @@ export const keys = {
   channels: (w: string) => ["channels", w] as const,
   connections: (w: string) => ["connections", w] as const,
   sourceList: (w: string, c: string) => ["source-list", w, c] as const,
+  members: (w: string) => ["members", w] as const,
+  invitations: (w: string) => ["invitations", w] as const,
+  invitation: (token: string) => ["invitation", token] as const,
 };
 
 export function useMe() {
@@ -687,5 +690,98 @@ export function useRefreshDataset(workspaceId: string, datasetId: string) {
       void client.invalidateQueries({ queryKey: keys.dataset(workspaceId, datasetId) });
       void client.invalidateQueries({ queryKey: keys.datasets(workspaceId) });
     },
+  });
+}
+
+// ----------------------------------------------------------------------------- team
+
+type Role = Schemas["MemberOut"]["role"];
+
+export function useMembers(workspaceId: string) {
+  return useQuery({
+    queryKey: keys.members(workspaceId),
+    queryFn: async () => unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/members", { params: ws(workspaceId) })),
+  });
+}
+
+function useTeamMutation<T, R>(workspaceId: string, fn: (arg: T) => Promise<R>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: keys.members(workspaceId) });
+      await client.invalidateQueries({ queryKey: keys.invitations(workspaceId) });
+    },
+  });
+}
+
+export function useChangeRole(workspaceId: string) {
+  return useTeamMutation(workspaceId, async ({ userId, role }: { userId: string; role: Role }) =>
+    unwrap(
+      await api.PATCH("/api/v1/workspaces/{workspace_id}/members/{user_id}", {
+        params: { path: { workspace_id: workspaceId, user_id: userId } },
+        body: { role },
+      }),
+    ),
+  );
+}
+
+export function useRemoveMember(workspaceId: string) {
+  return useTeamMutation(workspaceId, async (userId: string) => {
+    const result = await api.DELETE("/api/v1/workspaces/{workspace_id}/members/{user_id}", {
+      params: { path: { workspace_id: workspaceId, user_id: userId } },
+    });
+    if (result.error !== undefined) throw new Error(problemMessage(result.error));
+  });
+}
+
+export function useInvitations(workspaceId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.invitations(workspaceId),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/invitations", { params: ws(workspaceId) })),
+    enabled,
+  });
+}
+
+export function useInvite(workspaceId: string) {
+  return useTeamMutation(workspaceId, async (body: { email: string; role: Role }) =>
+    unwrap(await api.POST("/api/v1/workspaces/{workspace_id}/invitations", { params: ws(workspaceId), body })),
+  );
+}
+
+export function useResendInvitation(workspaceId: string) {
+  return useTeamMutation(workspaceId, async (id: string) =>
+    unwrap(
+      await api.POST("/api/v1/workspaces/{workspace_id}/invitations/{invitation_id}/resend", {
+        params: { path: { workspace_id: workspaceId, invitation_id: id } },
+      }),
+    ),
+  );
+}
+
+export function useWithdrawInvitation(workspaceId: string) {
+  return useTeamMutation(workspaceId, async (id: string) => {
+    const result = await api.DELETE("/api/v1/workspaces/{workspace_id}/invitations/{invitation_id}", {
+      params: { path: { workspace_id: workspaceId, invitation_id: id } },
+    });
+    if (result.error !== undefined) throw new Error(problemMessage(result.error));
+  });
+}
+
+export function useInvitationPreview(token: string) {
+  return useQuery({
+    queryKey: keys.invitation(token),
+    queryFn: async () => unwrap(await api.GET("/api/v1/invitations/{token}", { params: { path: { token } } })),
+    retry: false,
+  });
+}
+
+export function useAcceptInvitation(token: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(await api.POST("/api/v1/invitations/{token}/accept", { params: { path: { token } } })),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.workspaces }),
   });
 }

@@ -7,6 +7,7 @@ workers exactly as it does to API requests.
 
 from __future__ import annotations
 
+import smtplib
 import tempfile
 import traceback
 import uuid
@@ -18,7 +19,7 @@ from typing import Any, ClassVar
 import anyio
 import structlog
 from anyio import from_thread
-from arq import cron
+from arq import Retry, cron
 from arq.connections import RedisSettings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +37,7 @@ from .alerting import queue_scheduled_run, raise_system_alert, record_alerts, ru
 from .db import set_tenant, utcnow
 from .events import emit
 from .ingest import load_parquet, normalise, read_frame
+from .mail import Email
 from .models import AnalysisRun, DatasetStatus, DatasetVersion, ReviewPolicy, RunStatus, Workspace
 from .services import Services, build_services
 from .settings import get_settings
@@ -336,6 +338,25 @@ async def scheduled_analyses(ctx: dict[str, Any]) -> None:
         log.info("schedules.queued", count=queued)
 
 
+EMAIL_ATTEMPTS = 4
+
+
+async def send_email(
+    ctx: dict[str, Any], *, to: str, subject: str, text: str, html: str | None = None
+) -> None:
+    """Send one message; a mail server that's down or busy gets a few more tries, minutes apart."""
+    services = _services(ctx)
+    try:
+        await services.mailer.send(Email(to=to, subject=subject, text=text, html=html))
+    except (OSError, smtplib.SMTPException) as error:
+        attempt = int(ctx.get("job_try", 1))
+        log.warning("email.failed", subject=subject, attempt=attempt, error=str(error))
+        if attempt < EMAIL_ATTEMPTS and not isinstance(error, smtplib.SMTPRecipientsRefused):
+            raise Retry(defer=60 * attempt) from error
+        raise
+    log.info("email.sent", subject=subject)
+
+
 async def deliver_alerts(ctx: dict[str, Any], *, workspace_id: str, alert_ids: list[str]) -> None:
     """Post new alerts to the workspace's instant notification channels (Slack)."""
     await notify.deliver_alerts(_services(ctx), uuid.UUID(workspace_id), [uuid.UUID(i) for i in alert_ids])
@@ -356,7 +377,13 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [ingest_dataset, run_analysis, revise_narrative, deliver_alerts]
+    functions: ClassVar[list[Any]] = [
+        ingest_dataset,
+        run_analysis,
+        revise_narrative,
+        deliver_alerts,
+        send_email,
+    ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(scheduled_analyses, minute={0, 15, 30, 45}, run_at_startup=True),
         cron(daily_digests, hour=8, minute=0),  # 08:00 UTC

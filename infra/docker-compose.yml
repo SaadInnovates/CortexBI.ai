@@ -38,6 +38,15 @@ services:
       - s3-data:/data
       - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
 
+  # Local mail catcher: the API sends to SMTP port 1025, you read the mail at http://localhost:8025.
+  # Nothing leaves your machine. Start it with `docker compose -f infra/docker-compose.yml --profile mail up -d mailpit`.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["1025:1025", "8025:8025"]
+    environment:
+      MP_MAX_MESSAGES: 500
+    profiles: ["mail"]
+
   # Sample external data source only (CortexBI's own data lives in Postgres).
   mongo:
     image: mongo:8

@@ -120,3 +120,14 @@ export function citeSegments(text: string, facts: Fact[]): Segment[] {
   if (cursor < text.length) segments.push({ text: text.slice(cursor) });
   return segments;
 }
+
+/** Up to two initials for an avatar: "Ada Lovelace" -> "AL". */
+export function initials(name: string | undefined): string {
+  if (!name) return "";
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
+}

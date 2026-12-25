@@ -15,6 +15,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
+  // From an invitation link: the invited address, and (signup) the token that joins its workspace.
+  const invite = params.get("invite");
+  const invitedEmail = params.get("email") ?? undefined;
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -41,7 +44,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       mode === "login"
         ? await api.POST("/api/v1/auth/login", { body: { email, password } })
         : await api.POST("/api/v1/auth/register", {
-            body: { email, password, name: String(form.get("name") ?? "").trim() },
+            body: { email, password, name: String(form.get("name") ?? "").trim(), invitation_token: invite },
           });
     if (result.error !== undefined) {
       setPending(false);
@@ -53,7 +56,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       );
       return;
     }
-    router.replace(next);
+    // Signing up with an invitation already joined its workspace (and used the link): go straight in.
+    router.replace(mode === "signup" && invite ? "/w" : next);
   }
 
   const login = mode === "login";
@@ -61,11 +65,27 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     <>
       <h1 className="text-2xl font-semibold tracking-tight">{login ? "Sign in" : "Create your account"}</h1>
       <p className="mt-2 text-mist">
-        {login ? "Welcome back. Your workspaces are where you left them." : "Free to try. You'll get a workspace of your own."}
+        {login
+          ? invite || invitedEmail
+            ? "Sign in to accept your invitation."
+            : "Welcome back. Your workspaces are where you left them."
+          : invite
+            ? "You'll join the workspace you were invited to."
+            : "Free to try. You'll get a workspace of your own."}
       </p>
       <form onSubmit={submit} className="mt-8 grid gap-5">
         {!login && <Field id="name" name="name" label="Name" autoComplete="name" required maxLength={200} />}
-        <Field id="email" name="email" type="email" label="Email" autoComplete="email" required />
+        <Field
+          id="email"
+          name="email"
+          type="email"
+          label="Email"
+          autoComplete="email"
+          required
+          defaultValue={invitedEmail}
+          readOnly={!login && Boolean(invite && invitedEmail)}
+          hint={!login && invite && invitedEmail ? "The address your invitation was sent to." : undefined}
+        />
         <Field
           id="password"
           name="password"
@@ -84,7 +104,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       <p className="mt-8 text-sm text-mist">
         {login ? "New to CortexBI? " : "Already have an account? "}
         <Link
-          href={`${login ? "/signup" : "/login"}${params.has("next") ? `?next=${encodeURIComponent(next)}` : ""}`}
+          href={`${login ? "/signup" : "/login"}${params.size > 0 ? `?${params.toString()}` : ""}`}
           className="text-signal underline-offset-4 hover:underline"
         >
           {login ? "Create an account" : "Sign in"}

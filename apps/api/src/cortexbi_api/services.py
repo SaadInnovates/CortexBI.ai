@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from cortexbi_core.agents.llm import LLMProvider
 
 from .db import make_engine, make_sessionmaker
+from .mail import LogMailer, Mailer, make_mailer
 from .sandboxes import SandboxCache
 from .settings import Settings
 from .storage import Storage, make_storage
@@ -47,6 +48,8 @@ class Services:
     http_transport: httpx.AsyncBaseTransport | None = None
     # How MongoDB sources connect (pymongo.MongoClient's signature); tests install mongomock.
     mongo_factory: Callable[..., Any] = field(default=MongoClient)
+    # Outgoing email (SMTP when configured); tests install a MemoryMailer.
+    mailer: Mailer = field(default_factory=LogMailer)
 
     def llm_for(self, role: str) -> LLMProvider | None:
         return self.llm_roles.get(role, self.llm) if self.llm is not None else None
@@ -182,4 +185,5 @@ async def build_services(
         llm=llm if llm is not None else make_llm(settings),
         # An injected provider (tests) serves every role.
         llm_roles=make_llm_roles(settings) if llm is None else {},
+        mailer=make_mailer(settings),
     )

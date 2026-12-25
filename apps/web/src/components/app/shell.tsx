@@ -3,6 +3,7 @@
 import { Wordmark } from "@/components/ui";
 import { api } from "@/lib/api/client";
 import { useMe, useUnreadAlerts, useWorkspace, useWorkspaces } from "@/lib/queries";
+import { initials } from "@/lib/format";
 import { canEdit } from "@/lib/roles";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -15,6 +16,7 @@ import {
   LogOut,
   MessagesSquare,
   Search,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -36,16 +38,6 @@ type NavItem = {
   active: (path: string) => boolean;
   badge?: { count: number; urgent: boolean };
 };
-
-function initials(name: string | undefined): string {
-  if (!name) return "";
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("");
-}
 
 function WorkspaceSwitcher({ workspaceId }: { workspaceId: string }) {
   const router = useRouter();
@@ -127,6 +119,7 @@ export function Shell({ workspaceId, children }: { workspaceId: string; children
       icon: LayoutGrid,
       active: (p) => p.startsWith(`${base}/dashboards`),
     },
+    { href: `${base}/team`, label: "Team", icon: Users, active: (p) => p.startsWith(`${base}/team`) },
     { href: `${base}/usage`, label: "AI usage", icon: Gauge, active: (p) => p.startsWith(`${base}/usage`) },
   ];
 
