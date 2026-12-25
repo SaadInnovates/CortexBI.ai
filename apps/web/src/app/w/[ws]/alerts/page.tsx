@@ -102,7 +102,7 @@ export default function AlertsPage() {
       <PageHeader title="Alerts">
         <LinkButton tone="quiet" href={`/w/${ws}/alerts/notifications`}>
           <BellRing aria-hidden className="size-4" />
-          Send to Slack
+          Notifications
         </LinkButton>
         {data && data.unread > 0 && (
           <Button tone="quiet" onClick={() => markAll.mutate()} disabled={markAll.isPending}>

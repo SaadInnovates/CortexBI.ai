@@ -578,6 +578,24 @@ export function useTestChannel(workspaceId: string) {
   );
 }
 
+export function useRotateSigningSecret(workspaceId: string) {
+  return useChannelMutation(workspaceId, async (id: string) =>
+    unwrap(
+      await api.POST("/api/v1/workspaces/{workspace_id}/notifications/{channel_id}/rotate-secret", {
+        params: { path: { workspace_id: workspaceId, channel_id: id } },
+      }),
+    ),
+  );
+}
+
+export function useChannelOptions(workspaceId: string) {
+  return useQuery({
+    queryKey: [...keys.channels(workspaceId), "options"],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/notifications/options", { params: ws(workspaceId) })),
+  });
+}
+
 // ---------------------------------------------------------------- data sources
 
 export function useConnections(workspaceId: string, enabled = true) {

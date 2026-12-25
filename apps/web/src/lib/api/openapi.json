@@ -386,10 +386,15 @@
         "type": "object"
       },
       "ChannelIn": {
+        "description": "Slack and webhook channels need ``webhook_url``; email channels need ``recipients``.",
         "properties": {
           "kind": {
-            "const": "slack",
             "default": "slack",
+            "enum": [
+              "slack",
+              "email",
+              "webhook"
+            ],
             "title": "Kind",
             "type": "string"
           },
@@ -418,22 +423,58 @@
             "title": "Name",
             "type": "string"
           },
+          "recipients": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "email",
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipients"
+          },
           "webhook_url": {
-            "format": "password",
-            "title": "Webhook Url",
-            "type": "string",
-            "writeOnly": true
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Url"
           }
         },
         "required": [
-          "name",
-          "webhook_url"
+          "name"
         ],
         "title": "ChannelIn",
         "type": "object"
       },
+      "ChannelOptions": {
+        "description": "What this server can send: email needs SMTP settings.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "ChannelOptions",
+        "type": "object"
+      },
       "ChannelOut": {
-        "description": "Never carries the webhook URL: only ``secret_hint``, its last characters.",
+        "description": "Never carries the Slack or webhook URL: only ``secret_hint``, its last characters.\n\n``signing_secret`` is filled in only when a webhook channel is created or its secret rotated.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -444,12 +485,28 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
           },
           "kind": {
+            "enum": [
+              "slack",
+              "email",
+              "webhook"
+            ],
             "title": "Kind",
             "type": "string"
           },
@@ -509,9 +566,27 @@
             "title": "Name",
             "type": "string"
           },
+          "recipients": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recipients",
+            "type": "array"
+          },
           "secret_hint": {
             "title": "Secret Hint",
             "type": "string"
+          },
+          "signing_secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signing Secret"
           }
         },
         "required": [
@@ -519,6 +594,8 @@
           "kind",
           "name",
           "secret_hint",
+          "host",
+          "recipients",
           "min_severity",
           "mode",
           "enabled",
@@ -610,6 +687,22 @@
               }
             ],
             "title": "Name"
+          },
+          "recipients": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "email",
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipients"
           },
           "webhook_url": {
             "anyOf": [
@@ -6962,6 +7055,49 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/notifications/options": {
+      "get": {
+        "operationId": "channel_options_api_v1_workspaces__workspace_id__notifications_options_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Channel Options",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/notifications/{channel_id}": {
       "delete": {
         "operationId": "delete_channel_api_v1_workspaces__workspace_id__notifications__channel_id__delete",
@@ -7069,9 +7205,63 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/notifications/{channel_id}/rotate-secret": {
+      "post": {
+        "description": "A new signing secret for a webhook, shown once; the old one stops working at once.",
+        "operationId": "rotate_secret_api_v1_workspaces__workspace_id__notifications__channel_id__rotate_secret_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Secret",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/notifications/{channel_id}/test": {
       "post": {
-        "description": "Post a 'connected' message now, so the person setting it up sees it arrive.",
+        "description": "Send a 'connected' message now, so the person setting it up sees it arrive.",
         "operationId": "test_channel_api_v1_workspaces__workspace_id__notifications__channel_id__test_post",
         "parameters": [
           {

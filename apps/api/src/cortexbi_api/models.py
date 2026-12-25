@@ -389,15 +389,22 @@ class AiCall(IdMixin, Base):
 
 
 class NotificationChannel(IdMixin, Base):
-    """Where a workspace's alerts are sent. ``secret`` is the encrypted webhook URL (see crypto.py)."""
+    """Where a workspace's alerts are sent: Slack, email to members, or a signed webhook.
+
+    ``secret`` is the encrypted Slack or webhook URL and ``signing_secret`` the encrypted key a
+    webhook's requests are signed with (see crypto.py); email channels have neither, and keep their
+    recipients in ``config``.
+    """
 
     __tablename__ = "notification_channels"
 
     workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # slack
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # slack | email | webhook
     name: Mapped[str] = mapped_column(String(80), nullable=False)
-    secret: Mapped[str] = mapped_column(Text, nullable=False)
+    secret: Mapped[str | None] = mapped_column(Text)
     secret_hint: Mapped[str] = mapped_column(String(16), nullable=False)
+    signing_secret: Mapped[str | None] = mapped_column(Text)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}", nullable=False)
     min_severity: Mapped[str] = mapped_column(String(8), nullable=False)  # critical | warning | info
     mode: Mapped[str] = mapped_column(String(8), nullable=False)  # instant | digest
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

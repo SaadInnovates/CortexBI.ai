@@ -492,29 +492,55 @@ NotifySeverity = Literal["critical", "warning", "info"]
 NotifyMode = Literal["instant", "digest"]
 
 
+ChannelKind = Literal["slack", "email", "webhook"]
+
+
+def _lower_all(values: list[str] | None) -> list[str] | None:
+    return None if values is None else sorted({v.strip().lower() for v in values})
+
+
 class ChannelIn(BaseModel):
-    kind: Literal["slack"] = "slack"
+    """Slack and webhook channels need ``webhook_url``; email channels need ``recipients``."""
+
+    kind: ChannelKind = "slack"
     name: str = Field(min_length=1, max_length=80)
-    webhook_url: SecretStr
+    webhook_url: SecretStr | None = None
+    recipients: list[EmailStr] | None = Field(default=None, max_length=20)
     min_severity: NotifySeverity = "warning"
     mode: NotifyMode = "instant"
+
+    @field_validator("recipients")
+    @classmethod
+    def _lower(cls, value: list[str] | None) -> list[str] | None:
+        return _lower_all(value)
 
 
 class ChannelUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     webhook_url: SecretStr | None = None
+    recipients: list[EmailStr] | None = Field(default=None, max_length=20)
     min_severity: NotifySeverity | None = None
     mode: NotifyMode | None = None
     enabled: bool | None = None
 
+    @field_validator("recipients")
+    @classmethod
+    def _lower(cls, value: list[str] | None) -> list[str] | None:
+        return _lower_all(value)
 
-class ChannelOut(Schema):
-    """Never carries the webhook URL: only ``secret_hint``, its last characters."""
+
+class ChannelOut(BaseModel):
+    """Never carries the Slack or webhook URL: only ``secret_hint``, its last characters.
+
+    ``signing_secret`` is filled in only when a webhook channel is created or its secret rotated.
+    """
 
     id: uuid.UUID
-    kind: str
+    kind: ChannelKind
     name: str
     secret_hint: str
+    host: str | None
+    recipients: list[str]
     min_severity: NotifySeverity
     mode: NotifyMode
     enabled: bool
@@ -522,6 +548,13 @@ class ChannelOut(Schema):
     last_error: str | None
     last_error_at: datetime | None
     created_at: datetime
+    signing_secret: str | None = None
+
+
+class ChannelOptions(BaseModel):
+    """What this server can send: email needs SMTP settings."""
+
+    email: bool
 
 
 class ChannelTestOut(BaseModel):

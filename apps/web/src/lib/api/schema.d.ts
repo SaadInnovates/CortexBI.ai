@@ -855,6 +855,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/notifications/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Channel Options */
+        get: operations["channel_options_api_v1_workspaces__workspace_id__notifications_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/notifications/{channel_id}": {
         parameters: {
             query?: never;
@@ -873,6 +890,26 @@ export interface paths {
         patch: operations["update_channel_api_v1_workspaces__workspace_id__notifications__channel_id__patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/notifications/{channel_id}/rotate-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate Secret
+         * @description A new signing secret for a webhook, shown once; the old one stops working at once.
+         */
+        post: operations["rotate_secret_api_v1_workspaces__workspace_id__notifications__channel_id__rotate_secret_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/notifications/{channel_id}/test": {
         parameters: {
             query?: never;
@@ -884,7 +921,7 @@ export interface paths {
         put?: never;
         /**
          * Test Channel
-         * @description Post a 'connected' message now, so the person setting it up sees it arrive.
+         * @description Send a 'connected' message now, so the person setting it up sees it arrive.
          */
         post: operations["test_channel_api_v1_workspaces__workspace_id__notifications__channel_id__test_post"];
         delete?: never;
@@ -1120,14 +1157,17 @@ export interface components {
              */
             file: string;
         };
-        /** ChannelIn */
+        /**
+         * ChannelIn
+         * @description Slack and webhook channels need ``webhook_url``; email channels need ``recipients``.
+         */
         ChannelIn: {
             /**
              * Kind
              * @default slack
-             * @constant
+             * @enum {string}
              */
-            kind: "slack";
+            kind: "slack" | "email" | "webhook";
             /**
              * Min Severity
              * @default warning
@@ -1142,15 +1182,24 @@ export interface components {
             mode: "instant" | "digest";
             /** Name */
             name: string;
-            /**
-             * Webhook Url
-             * Format: password
-             */
-            webhook_url: string;
+            /** Recipients */
+            recipients?: string[] | null;
+            /** Webhook Url */
+            webhook_url?: string | null;
+        };
+        /**
+         * ChannelOptions
+         * @description What this server can send: email needs SMTP settings.
+         */
+        ChannelOptions: {
+            /** Email */
+            email: boolean;
         };
         /**
          * ChannelOut
-         * @description Never carries the webhook URL: only ``secret_hint``, its last characters.
+         * @description Never carries the Slack or webhook URL: only ``secret_hint``, its last characters.
+         *
+         *     ``signing_secret`` is filled in only when a webhook channel is created or its secret rotated.
          */
         ChannelOut: {
             /**
@@ -1160,13 +1209,18 @@ export interface components {
             created_at: string;
             /** Enabled */
             enabled: boolean;
+            /** Host */
+            host: string | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Kind */
-            kind: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "slack" | "email" | "webhook";
             /** Last Delivered At */
             last_delivered_at: string | null;
             /** Last Error */
@@ -1185,8 +1239,12 @@ export interface components {
             mode: "instant" | "digest";
             /** Name */
             name: string;
+            /** Recipients */
+            recipients: string[];
             /** Secret Hint */
             secret_hint: string;
+            /** Signing Secret */
+            signing_secret?: string | null;
         };
         /** ChannelTestOut */
         ChannelTestOut: {
@@ -1205,6 +1263,8 @@ export interface components {
             mode?: ("instant" | "digest") | null;
             /** Name */
             name?: string | null;
+            /** Recipients */
+            recipients?: string[] | null;
             /** Webhook Url */
             webhook_url?: string | null;
         };
@@ -4470,6 +4530,37 @@ export interface operations {
             };
         };
     };
+    channel_options_api_v1_workspaces__workspace_id__notifications_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelOptions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_channel_api_v1_workspaces__workspace_id__notifications__channel_id__delete: {
         parameters: {
             query?: never;
@@ -4515,6 +4606,38 @@ export interface operations {
                 "application/json": components["schemas"]["ChannelUpdate"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rotate_secret_api_v1_workspaces__workspace_id__notifications__channel_id__rotate_secret_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

@@ -119,9 +119,73 @@ ROLE_WORDS = {
 }
 
 
+def email_page(heading: str, body_html: str, footer_html: str) -> str:
+    """The shared frame of CortexBI's emails: a white card on grey, with inline styles for mail apps."""
+    return f"""<!doctype html>
+<html><body style="margin:0;background:#f4f6f8;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#0d1b2a">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;padding:32px">
+<tr><td>
+<p style="margin:0 0 24px;font-weight:600;font-size:15px">CortexBI</p>
+<h1 style="margin:0 0 16px;font-size:20px;line-height:1.3">{escape(heading)}</h1>
+{body_html}
+<p style="margin:24px 0 0;font-size:13px;line-height:1.6;color:#5b6b7b">{footer_html}</p>
+</td></tr></table></td></tr></table>
+</body></html>
+"""
+
+
+def paragraph(text: str) -> str:
+    return f'<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#33475b">{escape(text)}</p>'
+
+
+def button(label: str, link: str) -> str:
+    return (
+        f'<p style="margin:8px 0 8px"><a href="{escape(link, quote=True)}" style="display:inline-block;'
+        f"background:#0e7490;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;"
+        f'border-radius:8px">{escape(label)}</a></p>'
+    )
+
+
+@dataclass(frozen=True)
+class ListItem:
+    """One entry of a list email (an alert): a coloured bar, title, body, and a line with a link."""
+
+    title: str
+    body: str
+    meta: str
+    link: str
+    link_label: str
+    color: str
+
+
+def item_list(items: list[ListItem], more: tuple[str, str, str] | None = None) -> str:
+    """Items as table rows; ``more`` is (text, link label, link) for what didn't fit."""
+    rows = [
+        f'<tr><td style="border-left:4px solid {escape(i.color, quote=True)};padding:4px 0 4px 14px">'
+        f'<p style="margin:0 0 4px;font-weight:600;font-size:15px">{escape(i.title)}</p>'
+        f'<p style="margin:0 0 6px;font-size:14px;line-height:1.5;color:#33475b">{escape(i.body)}</p>'
+        f'<p style="margin:0;font-size:13px;color:#5b6b7b">{escape(i.meta)} '
+        f'<a href="{escape(i.link, quote=True)}" style="color:#0e7490">{escape(i.link_label)}</a></p>'
+        f'</td></tr><tr><td style="height:16px"></td></tr>'
+        for i in items
+    ]
+    if more is not None:
+        text, label, link = more
+        rows.append(
+            f'<tr><td style="font-size:13px;color:#5b6b7b">{escape(text)} '
+            f'<a href="{escape(link, quote=True)}" style="color:#0e7490">{escape(label)}</a></td></tr>'
+        )
+    return f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0">{"".join(rows)}</table>'
+
+
+def one_line(text: str) -> str:
+    """User-chosen names go into subject headers: collapse whitespace so no line break gets there."""
+    return " ".join(text.split())
+
+
 def invitation_email(*, to: str, inviter: str, workspace: str, role: str, link: str, days: int) -> Email:
-    # Names are user-chosen: collapse whitespace so no line break can reach a mail header.
-    inviter, workspace = " ".join(inviter.split()), " ".join(workspace.split())
+    inviter, workspace = one_line(inviter), one_line(workspace)
     role_words = ROLE_WORDS.get(role, role)
     subject = f"{inviter} invited you to {workspace} on CortexBI"
     text = (
@@ -129,18 +193,11 @@ def invitation_email(*, to: str, inviter: str, workspace: str, role: str, link: 
         f"Accept the invitation:\n{link}\n\n"
         f"The link works for {days} days. If you weren't expecting this, you can ignore this email.\n"
     )
-    html = f"""<!doctype html>
-<html><body style="margin:0;background:#f4f6f8;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#0d1b2a">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;padding:32px">
-<tr><td>
-<p style="margin:0 0 24px;font-weight:600;font-size:15px">CortexBI</p>
-<h1 style="margin:0 0 12px;font-size:20px;line-height:1.3">{escape(inviter)} invited you to {escape(workspace)}</h1>
-<p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#33475b">You&rsquo;d join as {escape(role_words)}.</p>
-<p style="margin:0 0 24px"><a href="{escape(link, quote=True)}" style="display:inline-block;background:#0e7490;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:8px">Accept invitation</a></p>
-<p style="margin:0;font-size:13px;line-height:1.6;color:#5b6b7b">The link works for {days} days. If you weren&rsquo;t expecting this, ignore this email.<br>
-Button not working? Paste this into your browser:<br><span style="word-break:break-all">{escape(link)}</span></p>
-</td></tr></table></td></tr></table>
-</body></html>
-"""
+    html = email_page(
+        f"{inviter} invited you to {workspace}",
+        paragraph(f"You\u2019d join as {role_words}.") + button("Accept invitation", link),
+        f"The link works for {days} days. If you weren\u2019t expecting this, ignore this email.<br>"
+        f'Button not working? Paste this into your browser:<br><span style="word-break:break-all">'
+        f"{escape(link)}</span>",
+    )
     return Email(to=to, subject=subject, text=text, html=html)
