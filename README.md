@@ -58,6 +58,8 @@ flowchart LR
 
 ## Design decisions
 
+The reasoning behind each one, with the trade-offs and the alternatives turned down, is in [docs/adr](docs/adr/README.md).
+
 - **Tenant isolation in the database, not just the code.** Every tenant table has a Postgres row-level security policy keyed on the current workspace, and the app connects as a role that can't bypass it. A missing `WHERE` clause returns nothing instead of another customer's data.
 - **The AI never computes numbers.** Analytics are deterministic code; the language model writes about facts it is given, and a grounding check rejects any draft that uses a number it wasn't given. Chat reaches data only through SQL that is parsed, limited to a single `SELECT` over the dataset's own view, row-capped and time-limited.
 - **Secrets stay secret.** Data source credentials are encrypted at rest and never returned to the browser. API keys, refresh tokens and invitation links are stored only as hashes. Outbound requests (REST sources, webhooks) block private networks and re-check redirects.
