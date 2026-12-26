@@ -87,7 +87,8 @@ jobs:
       - name: Lint
         run: pnpm exec eslint src
       - name: Typecheck
-        run: pnpm exec tsc --noEmit
+        # next typegen writes the route types (PageProps, LayoutProps) that tsc needs.
+        run: pnpm typecheck
       - name: Unit tests
         run: pnpm exec vitest run
       - name: Build
