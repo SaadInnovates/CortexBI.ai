@@ -4,7 +4,7 @@ import { Wordmark } from "@/components/ui";
 import { api } from "@/lib/api/client";
 import { useMe, useUnreadAlerts, useWorkspace, useWorkspaces } from "@/lib/queries";
 import { initials } from "@/lib/format";
-import { canEdit } from "@/lib/roles";
+import { canAdmin, canEdit } from "@/lib/roles";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Cable,
@@ -12,6 +12,7 @@ import {
   Database,
   Bell,
   Gauge,
+  KeyRound,
   LayoutGrid,
   LogOut,
   MessagesSquare,
@@ -121,6 +122,9 @@ export function Shell({ workspaceId, children }: { workspaceId: string; children
     },
     { href: `${base}/team`, label: "Team", icon: Users, active: (p) => p.startsWith(`${base}/team`) },
     { href: `${base}/usage`, label: "AI usage", icon: Gauge, active: (p) => p.startsWith(`${base}/usage`) },
+    ...(canAdmin(workspace?.role)
+      ? [{ href: `${base}/api-keys`, label: "API keys", icon: KeyRound, active: (p: string) => p.startsWith(`${base}/api-keys`) }]
+      : []),
   ];
 
   async function signOut() {

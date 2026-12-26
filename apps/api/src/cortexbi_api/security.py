@@ -93,3 +93,23 @@ def new_refresh_token() -> tuple[str, str]:
 
 def hash_refresh_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+# API keys: "cbi_" + 256 random bits. Like refresh tokens, only the SHA-256 is stored (the key has
+# far too much entropy for a fast hash to be guessable); the first 12 characters tell keys apart.
+API_KEY_PREFIX = "cbi_"
+API_KEY_SHOWN = 12
+
+
+def new_api_key() -> tuple[str, str, str]:
+    """Return ``(key, prefix, sha256_hex)``; the key is shown once and never stored."""
+    key = API_KEY_PREFIX + secrets.token_urlsafe(32)
+    return key, key[:API_KEY_SHOWN], hash_api_key(key)
+
+
+def hash_api_key(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def is_api_key(token: str) -> bool:
+    return token.startswith(API_KEY_PREFIX)

@@ -21,6 +21,12 @@ class Schema(BaseModel):
 # ----------------------------------------------------------------------------- auth
 
 
+class AuthProviders(BaseModel):
+    """Ways to sign in besides email and password that this server offers."""
+
+    google: bool
+
+
 class RegisterIn(BaseModel):
     email: EmailStr
     name: str = Field(min_length=1, max_length=200)
@@ -102,6 +108,33 @@ class InvitationIn(BaseModel):
     @classmethod
     def _lower(cls, value: str) -> str:
         return value.lower()
+
+
+ApiKeyRole = Literal["viewer", "editor"]
+
+
+class ApiKeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    # Keys read (viewer) or read and change (editor); anything an admin does needs a person.
+    role: ApiKeyRole = "viewer"
+    # None = never expires.
+    expires_in_days: Literal[30, 90, 365] | None = 90
+
+
+class ApiKeyOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    prefix: str
+    role: ApiKeyRole
+    created_by_name: str | None
+    created_at: datetime
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    expired: bool
+
+
+class ApiKeyCreated(ApiKeyOut):
+    key: str  # shown once, now; only its hash is kept
 
 
 class InvitationOut(BaseModel):

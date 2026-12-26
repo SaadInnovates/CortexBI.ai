@@ -87,6 +87,13 @@ class Settings(BaseSettings):
     connector_max_rows: int = 1_000_000
     connector_max_bytes: int = 100 * 1024 * 1024
     auth_rate_limit_per_minute: int = 10
+    # Requests per minute for each API key.
+    api_key_rate_limit_per_minute: int = 120
+
+    # "Continue with Google" appears once both are set (a Web application OAuth client whose
+    # redirect URI is WEB_URL + /api/v1/auth/google/callback).
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
 
     # Outgoing email (invitations; later alerts and reports). Without SMTP_HOST nothing is sent
     # and admins copy invitation links by hand. Locally, `docker compose up mailpit` and set

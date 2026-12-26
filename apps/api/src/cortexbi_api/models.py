@@ -85,8 +85,11 @@ class User(IdMixin, TimestampMixin, Base):
 
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    # "!" + a marker for accounts that only sign in with Google: no password can ever match it.
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Google's stable account id ("sub"), once the person has signed in with Google.
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
 
 
 class RefreshToken(IdMixin, Base):
@@ -142,6 +145,28 @@ class Invitation(IdMixin, Base):
     invited_by: Mapped[uuid.UUID | None] = _uuid_fk("users.id", nullable=True, ondelete="SET NULL")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ApiKey(IdMixin, Base):
+    """A key for scripts and other tools. It acts for the person who created it, in one workspace,
+    with at most their current role (and never more than editor).
+
+    Not a tenant table: the key's hash finds the row before the workspace is known. Only the hash
+    is stored; the key is shown once, when it's created.
+    """
+
+    __tablename__ = "api_keys"
+
+    workspace_id: Mapped[uuid.UUID] = _uuid_fk("workspaces.id")
+    created_by: Mapped[uuid.UUID] = _uuid_fk("users.id")
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False)  # shown to tell keys apart
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    role: Mapped[Role] = mapped_column(String(16), nullable=False)  # viewer | editor
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

@@ -18,6 +18,7 @@ from .observability import RequestContextMiddleware, configure_logging
 from .routers import (
     ai,
     alerts,
+    api_keys,
     auth,
     chat,
     connections,
@@ -128,6 +129,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         connections.router,
         invitations.router,
         invitations.public,
+        api_keys.router,
     ):
         api.include_router(router)
     app.include_router(api)

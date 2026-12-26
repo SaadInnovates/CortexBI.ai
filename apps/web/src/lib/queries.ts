@@ -6,6 +6,7 @@ import {
   apiFetch,
   problemMessage,
   unwrap,
+  type ApiKeyIn,
   type ChannelIn,
   type ChannelUpdate,
   type ConnectedDatasetIn,
@@ -38,9 +39,19 @@ export const keys = {
   connections: (w: string) => ["connections", w] as const,
   sourceList: (w: string, c: string) => ["source-list", w, c] as const,
   members: (w: string) => ["members", w] as const,
+  apiKeys: (w: string) => ["api-keys", w] as const,
   invitations: (w: string) => ["invitations", w] as const,
   invitation: (token: string) => ["invitation", token] as const,
 };
+
+/** Sign-in methods besides email and password (public, for the sign-in page). */
+export function useAuthProviders() {
+  return useQuery({
+    queryKey: ["auth-providers"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/auth/providers")),
+    staleTime: 5 * 60_000,
+  });
+}
 
 export function useMe() {
   return useQuery({ queryKey: keys.me, queryFn: async () => unwrap(await api.GET("/api/v1/auth/me")) });
@@ -843,5 +854,37 @@ export function useAcceptInvitation(token: string) {
     mutationFn: async () =>
       unwrap(await api.POST("/api/v1/invitations/{token}/accept", { params: { path: { token } } })),
     onSuccess: () => client.invalidateQueries({ queryKey: keys.workspaces }),
+  });
+}
+
+// ---------------------------------------------------------------- API keys
+
+export function useApiKeys(workspaceId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.apiKeys(workspaceId),
+    enabled,
+    queryFn: async () => unwrap(await api.GET("/api/v1/workspaces/{workspace_id}/api-keys", { params: ws(workspaceId) })),
+  });
+}
+
+export function useCreateApiKey(workspaceId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: ApiKeyIn) =>
+      unwrap(await api.POST("/api/v1/workspaces/{workspace_id}/api-keys", { params: ws(workspaceId), body })),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.apiKeys(workspaceId) }),
+  });
+}
+
+export function useRevokeApiKey(workspaceId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (keyId: string) => {
+      const result = await api.DELETE("/api/v1/workspaces/{workspace_id}/api-keys/{key_id}", {
+        params: { path: { workspace_id: workspaceId, key_id: keyId } },
+      });
+      if (result.error !== undefined) throw new Error(problemMessage(result.error));
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.apiKeys(workspaceId) }),
   });
 }
