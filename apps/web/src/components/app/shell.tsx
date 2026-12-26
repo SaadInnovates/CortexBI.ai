@@ -16,6 +16,7 @@ import {
   LayoutGrid,
   LogOut,
   MessagesSquare,
+  ScrollText,
   Search,
   Users,
   type LucideIcon,
@@ -141,7 +142,10 @@ export function Shell({ workspaceId, children }: { workspaceId: string; children
     { href: `${base}/team`, label: "Team", icon: Users, active: (p) => p.startsWith(`${base}/team`) },
     { href: `${base}/usage`, label: "AI usage", icon: Gauge, active: (p) => p.startsWith(`${base}/usage`) },
     ...(canAdmin(workspace?.role)
-      ? [{ href: `${base}/api-keys`, label: "API keys", icon: KeyRound, active: (p: string) => p.startsWith(`${base}/api-keys`) }]
+      ? [
+          { href: `${base}/api-keys`, label: "API keys", icon: KeyRound, active: (p: string) => p.startsWith(`${base}/api-keys`) },
+          { href: `${base}/audit`, label: "Audit log", icon: ScrollText, active: (p: string) => p.startsWith(`${base}/audit`) },
+        ]
       : []),
   ];
 

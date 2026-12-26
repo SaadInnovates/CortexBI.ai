@@ -389,7 +389,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Audit Log */
+        /**
+         * Audit Log
+         * @description Newest first. For the next page, pass the last id you got as ``before``.
+         */
         get: operations["audit_log_api_v1_workspaces__workspace_id__audit_get"];
         put?: never;
         post?: never;
@@ -1335,8 +1338,12 @@ export interface components {
         AuditOut: {
             /** Action */
             action: string;
+            /** Actor Email */
+            actor_email?: string | null;
             /** Actor Id */
             actor_id: string | null;
+            /** Actor Name */
+            actor_name?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -1348,6 +1355,8 @@ export interface components {
             };
             /** Id */
             id: number;
+            /** Ip */
+            ip?: string | null;
             /** Target Id */
             target_id: string | null;
             /** Target Type */
@@ -3414,6 +3423,10 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description Only events older than this id */
+                before?: number | null;
+                /** @description An exact action ("dataset.deleted") or a group ending in a dot ("dataset.") */
+                action?: string | null;
             };
             header?: never;
             path: {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
   apiFetch,
@@ -40,6 +40,7 @@ export const keys = {
   sourceList: (w: string, c: string) => ["source-list", w, c] as const,
   members: (w: string) => ["members", w] as const,
   apiKeys: (w: string) => ["api-keys", w] as const,
+  audit: (w: string, action: string) => ["audit", w, action] as const,
   invitations: (w: string) => ["invitations", w] as const,
   invitation: (token: string) => ["invitation", token] as const,
 };
@@ -886,5 +887,28 @@ export function useRevokeApiKey(workspaceId: string) {
       if (result.error !== undefined) throw new Error(problemMessage(result.error));
     },
     onSuccess: () => client.invalidateQueries({ queryKey: keys.apiKeys(workspaceId) }),
+  });
+}
+
+// ---------------------------------------------------------------- audit log
+
+export const AUDIT_PAGE = 50;
+
+/** Newest first, a page at a time. `action` is "" (everything), an exact action, or a group like "dataset.". */
+export function useAuditLog(workspaceId: string, action: string, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: keys.audit(workspaceId, action),
+    enabled,
+    initialPageParam: undefined as number | undefined,
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/api/v1/workspaces/{workspace_id}/audit", {
+          params: {
+            ...ws(workspaceId),
+            query: { limit: AUDIT_PAGE, before: pageParam, action: action || undefined },
+          },
+        }),
+      ),
+    getNextPageParam: (last) => (last.length < AUDIT_PAGE ? undefined : last[last.length - 1]?.id),
   });
 }

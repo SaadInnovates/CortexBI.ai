@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Query, Request, status
 from sqlalchemy import func, select
 
 from .. import audit, demo
@@ -207,11 +208,38 @@ async def remove_member(user_id: uuid.UUID, request: Request, ctx: AdminCtx) -> 
 
 
 @router.get("/{workspace_id}/audit")
-async def audit_log(ctx: AdminCtx, limit: int = 100) -> list[AuditOut]:
-    rows = await ctx.session.scalars(
-        select(AuditLog)
+async def audit_log(
+    ctx: AdminCtx,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    before: Annotated[int | None, Query(ge=1, description="Only events older than this id")] = None,
+    action: Annotated[
+        str | None,
+        Query(
+            pattern=r"^[a-z_]+(\.[a-z_]*)?$",
+            max_length=80,
+            description='An exact action ("dataset.deleted") or a group ending in a dot ("dataset.")',
+        ),
+    ] = None,
+) -> list[AuditOut]:
+    """Newest first. For the next page, pass the last id you got as ``before``."""
+    # audit_log has no row-level security (sign-in events have no workspace), so filter explicitly.
+    if ctx.api_key_id is not None:
+        raise Forbidden("API keys can't read the audit log")
+    query = (
+        select(AuditLog, User.name, User.email)
+        .outerjoin(User, User.id == AuditLog.actor_id)
         .where(AuditLog.workspace_id == ctx.workspace_id)
-        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
-        .limit(min(max(limit, 1), 500))
     )
-    return [AuditOut.model_validate(row) for row in rows]
+    if before is not None:
+        query = query.where(AuditLog.id < before)
+    if action and action.endswith("."):
+        query = query.where(AuditLog.action.startswith(action, autoescape=True))
+    elif action:
+        query = query.where(AuditLog.action == action)
+    rows = await ctx.session.execute(query.order_by(AuditLog.id.desc()).limit(limit))
+    out = []
+    for entry, name, email in rows.all():
+        item = AuditOut.model_validate(entry)
+        item.actor_name, item.actor_email = name, email
+        out.append(item)
+    return out

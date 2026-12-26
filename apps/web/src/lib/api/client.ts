@@ -10,6 +10,7 @@ export type Run = Schemas["RunOut"];
 export type ApiKey = Schemas["ApiKeyOut"];
 export type ApiKeyCreated = Schemas["ApiKeyCreated"];
 export type ApiKeyIn = Schemas["ApiKeyIn"];
+export type AuditEntry = Schemas["AuditOut"];
 export type RunDetail = Schemas["RunDetail"];
 export type Conversation = Schemas["ConversationOut"];
 export type ConversationDetail = Schemas["ConversationDetail"];

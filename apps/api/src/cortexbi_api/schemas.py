@@ -187,6 +187,9 @@ class AuditOut(Schema):
     id: int
     action: str
     actor_id: uuid.UUID | None
+    actor_name: str | None = None
+    actor_email: str | None = None
+    ip: str | None = None
     target_type: str | None
     target_id: str | None
     details: dict[str, Any]
