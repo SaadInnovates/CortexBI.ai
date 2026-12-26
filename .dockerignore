@@ -1,0 +1,20 @@
+# Keep secrets, caches and local artefacts out of every image's build context.
+.env
+.env.*
+!.env.example
+.git
+**/.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.hypothesis
+.coverage
+coverage*.xml
+**/node_modules
+**/.next
+**/*.tsbuildinfo
+**/.playwright-mcp
+media
+docs

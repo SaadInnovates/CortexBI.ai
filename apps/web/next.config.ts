@@ -5,6 +5,9 @@ import type { NextConfig } from "next";
 const API_URL = process.env.CORTEXBI_API_URL ?? "http://127.0.0.1:8000";
 
 const nextConfig: NextConfig = {
+  // The Docker image runs Next's self-contained server; local builds keep the default output
+  // (standalone output needs symlinks, which Windows only allows in Developer Mode).
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,

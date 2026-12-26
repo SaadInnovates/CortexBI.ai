@@ -42,6 +42,7 @@ from .models import AnalysisRun, DatasetStatus, DatasetVersion, ReviewPolicy, Ru
 from .reports.delivery import queue_scheduled_report, send_report
 from .services import Services, build_services
 from .settings import get_settings
+from .telemetry import init_sentry, init_tracing
 
 log = structlog.get_logger("cortexbi.jobs")
 ERROR_LIMIT = 2000
@@ -422,7 +423,10 @@ async def clean_up_demos(ctx: dict[str, Any]) -> None:
 
 
 async def startup(ctx: dict[str, Any]) -> None:
-    ctx["services"] = await build_services(get_settings())
+    settings = get_settings()
+    init_sentry(settings, "worker")
+    ctx["services"] = services = await build_services(settings)
+    init_tracing(settings, engine=services.engine)
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:

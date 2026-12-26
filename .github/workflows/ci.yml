@@ -67,4 +67,54 @@ jobs:
         run: psql -h localhost -p 5433 -U cortexbi -d cortexbi -v ON_ERROR_STOP=1 -f infra/postgres/init.sql
       - name: API tests (Postgres RLS, Redis, Arq worker, S3)
         run: uv run pytest apps/api/tests --cov --cov-report=xml:coverage-api.xml
-  # Web build and docker build jobs land with apps/web (Phase 4).
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm exec eslint src
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+      - name: Unit tests
+        run: pnpm exec vitest run
+      - name: Build
+        run: pnpm build
+
+  images:
+    # Proves the production images build; publishing them arrives with deployment.
+    runs-on: ubuntu-latest
+    needs: [python, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: API and worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/api.Dockerfile
+          push: false
+          tags: cortexbi-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/web.Dockerfile
+          push: false
+          tags: cortexbi-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web

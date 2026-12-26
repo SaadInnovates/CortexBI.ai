@@ -114,6 +114,17 @@ class Settings(BaseSettings):
     mail_from: str = "CortexBI <no-reply@cortexbi.local>"
     invitation_ttl_days: int = 7
 
+    # Monitoring. Each part is off until configured.
+    # Sentry error reports from the API and worker (no personal data, cookies or auth headers).
+    sentry_dsn: SecretStr | None = None
+    sentry_traces_sample_rate: float = Field(0.0, ge=0.0, le=1.0)
+    # OpenTelemetry traces (requests, SQL, outgoing HTTP) to an OTLP/HTTP collector, e.g.
+    # http://localhost:4318 for a local Jaeger or Grafana Alloy.
+    otel_exporter_otlp_endpoint: str | None = None
+    otel_service_name: str = "cortexbi-api"
+    # Prometheus metrics at /metrics, readable with "Authorization: Bearer <METRICS_TOKEN>".
+    metrics_token: SecretStr | None = None
+
     @model_validator(mode="after")
     def _production_requires_real_secrets(self) -> Settings:
         if self.env == "production":

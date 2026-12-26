@@ -1,279 +1,149 @@
-> **v2 rewrite in progress (branch `v2`).** CortexBI is being rebuilt as a multi-tenant AI analytics platform: FastAPI + Postgres + DuckDB + Arq workers, a Next.js frontend, and a tool-calling agent layer (Claude by default). The original Streamlit prototype was retired once v2 reached parity; it remains in git history.
->
-> Dev quickstart: `make install && make check`, plus `make up` for Postgres, Redis and S3-compatible storage.
-
 # CortexBI
 
-CortexBI is an autonomous business intelligence application built with LangGraph, Streamlit, and Python. It ingests structured business data from CSV files, MongoDB collections, and JSON APIs, then produces decision-ready analytics, anomaly investigations, executive summaries, recommendations, and exportable reports.
+CortexBI is a multi-tenant analytics app for business data. Upload a spreadsheet or connect a database, and it explains what changed and why, forecasts what comes next, flags what looks wrong, and answers questions in plain English. Every number it shows links back to the query that produced it.
 
-The system is intended for analyst, operations, and leadership workflows where teams need more than static dashboards. CortexBI combines data preparation, statistical analysis, anomaly detection, root-cause exploration, KPI tracking, customer segmentation, sensitivity analysis, and conversational follow-up analysis in a single workflow.
+It is a full rebuild of an earlier Streamlit prototype (still in git history), written as a production-shaped SaaS: a FastAPI backend with Postgres row-level security, background workers, a Next.js frontend, and an AI layer that is checked against computed facts instead of trusted.
 
-## Core Capabilities
+## What it does
 
-### Data ingestion and preparation
+**Analysis.** Each upload is profiled, its columns get roles (metric, dimension, time, entity), and an analysis run computes:
 
-- CSV ingestion
-- MongoDB ingestion with filters, projections, and document-level analysis
-- JSON API ingestion with GET and POST support
-- Nested JSON flattening into analyzable tabular columns
-- Schema detection, validation, normalization, missing-value handling, and duplicate removal
+- KPIs, trends and period-over-period changes, with the change split by product, region, channel or any other dimension
+- forecasts with an 80% range and a backtest of how accurate the method was on past data
+- anomalies: robust z-scores within comparable groups for rows, and seasonal decomposition (STL) for periods. On labelled synthetic data this finds all 30 injected retail anomalies while flagging 30 rows; the prototype's isolation forest flagged 250 to find 28
+- which dimension values are over-represented among anomalies (kept only if a corrected significance test says it isn't chance)
+- drivers as correlations with 95% confidence intervals, labelled as correlation rather than cause, plus concentration risk and customer RFM segments
 
-### Business intelligence outputs
+A written summary is generated from those facts. Every figure in it is matched against the computed values; a draft that cites a number that wasn't computed is sent back once, and if it fails again a plain template summary is used instead. Workspaces can require a person to approve a summary before it is published.
 
-- Headline KPI metrics
-- Correlation and trend analysis
-- Category and segment breakdowns
-- Period-over-period comparison
-- Forecast analysis for time-based metrics
-- Concentration-risk analysis
-- Unit economics
-- KPI target tracking with variance-to-target status
+**Questions.** "Ask CortexBI" is a tool-calling agent (or a small team of agents: a lead, a data analyst and a chart designer) that can only read the data through read-only, sandboxed SQL. Answers show the SQL that ran, a table and a chart, and can be pinned to a dashboard.
 
-### Advanced diagnostic analysis
+**Around it:**
 
-- Statistical anomaly detection with Isolation Forest and rule-based fallback
-- Root cause analysis for anomalous records
-- Suggested contributing business drivers behind abnormal behavior
-- Sensitivity analysis showing which metrics have the strongest relationship to the primary outcome
-- Conversational what-if scenario analysis such as revenue-upside or downside prompts
+- data sources: CSV, Excel, Parquet and JSON uploads, plus Postgres, MongoDB and REST APIs with scheduled refresh
+- dashboards with drag-and-resize widgets and read-only share links
+- alerts when a scheduled analysis finds something, delivered in the app, by email, to Slack or to a signed webhook
+- reports as PDF, HTML or Markdown, emailed on a schedule
+- teams with roles (viewer, editor, admin, owner) and email invitations
+- workspace API keys and Google sign-in
+- a monthly AI budget per workspace, with a usage page that shows cost per agent and model
+- a public demo: a throwaway workspace with sample data, deleted after 24 hours
+- an MCP server that exposes the same read-only analysis tools to external agents
 
-### Customer and entity intelligence
+## Architecture
 
-- RFM segmentation using recency, frequency, and monetary value
-- Lifecycle-stage analysis such as New, Active, At-Risk, and Churned
-- Cohort-oriented profiling for retention and value concentration review
-
-### Decision support and delivery
-
-- Executive summary generation
-- Strategy recommendations and confidence scoring
-- Human-review checkpoints before finalization
-- Alert webhook dispatch for anomaly or review conditions
-- Markdown, HTML, and JSON report exports
-- MongoDB-backed analysis history with rerun support
-- Chat-style business query assistant with optional chart responses
-
-## Workflow Architecture
-
-CortexBI runs as a stateful LangGraph workflow with these stages:
-
-1. Data ingestion
-2. Data processing
-3. Statistical analysis
-4. Anomaly detection
-5. Insight generation
-6. Strategy recommendation
-7. Human review
-8. Report generation
-9. Alert dispatch
-
-This workflow allows the application to carry validated data, statistical outputs, anomaly context, recommendations, and report payloads through a single analytical run.
-
-## Dashboard Experience
-
-The Streamlit application includes these primary views:
-
-- Summary: executive summary, key points, and business implications
-- Intelligence: forecast, concentration, target tracking, segmentation, lifecycle, and sensitivity outputs
-- Data Quality: row counts, duplicate removal, missing-value resolution, and processed preview data
-- Visuals: charts for trends and grouped business views
-- Anomalies: anomaly tables and root-cause analysis
-- Recommendations: strategic narrative, recommended actions, confidence, and review state
-- Ask CortexBI: conversational Q&A over the active analysis run
-- Report: rendered report output with export actions
-
-## Supported Sources
-
-### CSV
-
-Use a local file upload or file path.
-
-### MongoDB
-
-Analyze either a full collection or a specific document. The UI also supports MongoDB data management actions such as preview, seed, upsert, delete, and collection discovery.
-
-### API JSON
-
-Connect to REST endpoints and configure:
-
-- request method
-- headers
-- query parameters
-- JSON request body
-- nested records path such as `data.items`
-
-## Quick Start
-
-### 1. Create and activate a virtual environment
-
-Python 3.11 or newer is required.
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+```mermaid
+flowchart LR
+    browser[Browser] -->|HTTPS| web[Next.js app]
+    web -->|/api/v1 proxied, same-origin cookies| api[FastAPI]
+    api --> pg[(Postgres<br/>row-level security)]
+    api --> redis[(Redis<br/>queue, rate limits, events)]
+    api --> s3[(S3-compatible storage<br/>uploads and Parquet)]
+    worker[Arq worker] --> pg
+    worker --> redis
+    worker --> s3
+    worker -->|DuckDB over Parquet| analytics[cortexbi_core<br/>analytics and agents]
+    api --> analytics
+    analytics -->|provider-neutral| llm[LLM: Groq or Claude]
+    worker -->|email, Slack, webhooks| out[Notifications]
 ```
 
-### 2. Install the project
+| Part | Where | Notes |
+|---|---|---|
+| Web app | `apps/web` | Next.js 16, TypeScript, Tailwind, TanStack Query, a generated OpenAPI client |
+| API | `apps/api` | FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic v2 |
+| Worker | `apps/api` (`cortexbi_api.jobs`) | Arq jobs: ingest, analysis, reports, email, alerts, scheduled runs, demo cleanup |
+| Analytics and agents | `packages/cortexbi_core` | pandas, DuckDB, statsforecast, scikit-learn; LLM providers behind one interface |
+| MCP server | `packages/cortexbi_mcp` | the agents' tools for Claude Desktop, IDEs and other agents |
 
-```powershell
-python -m pip install -e .[dev]
+## Design decisions
+
+- **Tenant isolation in the database, not just the code.** Every tenant table has a Postgres row-level security policy keyed on the current workspace, and the app connects as a role that can't bypass it. A missing `WHERE` clause returns nothing instead of another customer's data.
+- **The AI never computes numbers.** Analytics are deterministic code; the language model writes about facts it is given, and a grounding check rejects any draft that uses a number it wasn't given. Chat reaches data only through SQL that is parsed, limited to a single `SELECT` over the dataset's own view, row-capped and time-limited.
+- **Secrets stay secret.** Data source credentials are encrypted at rest and never returned to the browser. API keys, refresh tokens and invitation links are stored only as hashes. Outbound requests (REST sources, webhooks) block private networks and re-check redirects.
+- **Cookies, not tokens in JavaScript.** The browser talks to the API through the web app's own origin, so the session lives in httpOnly cookies, with a rotating refresh token that revokes its whole family if one is reused.
+- **Long work happens in the background.** Uploads, analyses and reports are queued jobs; the browser follows progress over server-sent events.
+- **The LLM provider is a setting.** Groq is the default and Claude is supported; tests use a scripted provider, and `LLM_PROVIDER=none` runs everything without AI.
+
+## Run it locally
+
+You need [uv](https://docs.astral.sh/uv/), Node 24 with pnpm, and Docker.
+
+```bash
+cp .env.example .env              # then fill in at least GROQ_API_KEY, or set LLM_PROVIDER=none
+make install                      # Python workspace and git hooks
+make up                           # Postgres (port 5433), Redis and S3-compatible storage
+make migrate                      # database schema
+make api                          # http://localhost:8000
+make worker                       # in another terminal (on Windows, run the same arq command)
+cd apps/web && pnpm install && pnpm dev   # http://localhost:3000
 ```
 
-### 3. Create local configuration
+Or run the whole product in containers, built from this repository:
 
-```powershell
-Copy-Item .env.example .env
+```bash
+docker compose -f infra/docker-compose.yml --profile app up --build   # http://localhost:3000
 ```
 
-### 4. Configure optional integrations
+Email is optional. To see the emails the app sends without sending any, start the local mail catcher with `docker compose -f infra/docker-compose.yml --profile mail up -d mailpit`, point `SMTP_HOST` at `localhost:1025`, and read them at http://localhost:8025.
 
-- Set `GROQ_API_KEY` for LLM-backed narratives and fallback answers
-- Set `DEFAULT_ALERT_WEBHOOK_URL` if you want a default webhook prefilled in the UI
-- Keep the MongoDB defaults if your local database runs on `localhost:27017` and uses `analytics.sales`
+Every setting is listed, with what it does, in [`.env.example`](.env.example).
 
-### 5. Start the app
+## Checks
 
-```powershell
-streamlit run app.py
+```bash
+make check                        # ruff, mypy (strict), and the Python test suites (API tests need `make up`)
+make evals                        # the eval harness offline, for free
+make evals-live                   # golden questions against Groq (uses API credits)
+cd apps/web && pnpm exec eslint src && pnpm exec tsc --noEmit && pnpm exec vitest run && pnpm build
 ```
 
-## Environment Variables
+The API tests run against real Postgres, Redis and storage, including the row-level security policies. CI runs all of the above and builds both production images.
 
-```env
-LLM_PROVIDER=groq
-GROQ_API_KEY=your_groq_api_key
-GROQ_MODEL=llama-3.3-70b-versatile
-ANOMALY_CONTAMINATION=0.05
-MAX_ROWS=50000
-DEFAULT_API_TIMEOUT=30
+## Deployment
 
-DEFAULT_MONGODB_URI=mongodb://localhost:27017/
-DEFAULT_MONGODB_HOST=localhost
-DEFAULT_MONGODB_PORT=27017
-DEFAULT_MONGODB_USER=
-DEFAULT_MONGODB_PASSWORD=
-DEFAULT_MONGODB_DATABASE=analytics
-DEFAULT_MONGODB_COLLECTION=sales
-DEFAULT_MONGODB_HISTORY_COLLECTION=analysis_history
+The images are in `infra/docker`:
 
-DEFAULT_ALERT_WEBHOOK_URL=
+- `api.Dockerfile` builds one image for the API (`uvicorn`, the default command), the worker (`arq cortexbi_api.jobs.WorkerSettings`) and migrations (`alembic upgrade head`, run once per release before the new API starts).
+- `web.Dockerfile` builds the Next.js standalone server. The API address is fixed at build time (`--build-arg CORTEXBI_API_URL=...`), because the web server proxies `/api/v1` to it.
+
+In production, set `CORTEXBI_ENV=production`; the API then refuses to start without a random `JWT_SECRET`, a `SECRETS_ENCRYPTION_KEY` and `COOKIE_SECURE=true`. Set `FORWARDED_ALLOW_IPS` to the web server's address so rate limits see each visitor's own IP.
+
+## Monitoring
+
+Each part is off until its setting is filled in (see the Monitoring section of `.env.example`):
+
+- **Errors:** set `SENTRY_DSN` to report errors from the API and the worker to Sentry. Reports carry no user details, cookies, request bodies, query strings, SQL parameters, AI prompts or local variables, and only an allowlist of request headers.
+- **Traces:** set `OTEL_EXPORTER_OTLP_ENDPOINT` to send OpenTelemetry traces (each request, its SQL queries and outgoing HTTP calls) to any OTLP collector, such as Jaeger, Grafana Tempo or Honeycomb.
+- **Metrics:** set `METRICS_TOKEN` and scrape `/metrics` with `Authorization: Bearer <token>` for Prometheus metrics: requests and latency per route, and how many background jobs are waiting. Without the token the route returns 404.
+- **Logs:** one JSON line per request, with a request ID that is also returned in the `X-Request-ID` header. `/healthz` reports that the process is up, and `/readyz` that it can reach Postgres and Redis.
+
+## Load test
+
+[`infra/k6/api.js`](infra/k6/api.js) signs in once, then has virtual users browse a workspace: the workspace list, datasets, analyses, one analysis's full results, dashboards and unread alerts. It goes through the web app's `/api` proxy, like a browser.
+
+```bash
+docker compose -f infra/docker-compose.yml --profile app up -d
+docker run --rm -i -e BASE_URL=http://host.docker.internal:3000 -e VUS=100 \
+  -e EMAIL=you@example.com -e PASSWORD=... grafana/k6 run - < infra/k6/api.js
 ```
 
-## Typical Usage Flow
+Results on a laptop (8 GB RAM, everything in Docker Desktop, one API process), 1.5-minute runs:
 
-1. Select a source: CSV, MongoDB, or API JSON.
-2. Optionally add KPI targets in JSON form such as `{"revenue": 120000, "units": 100}`.
-3. Optionally require analyst review before finalization.
-4. Optionally configure an alert webhook URL.
-5. Run the analysis.
-6. Review summary, intelligence, anomalies, recommendations, and exported report outputs.
-7. Use Ask CortexBI for follow-up business questions.
+| Virtual users | Requests | Throughput | Median | p95 | Errors |
+| --- | --- | --- | --- | --- | --- |
+| 20 | 2,253 | 24 req/s | 10 ms | 17 ms | 0 |
+| 100 | 9,981 | 106 req/s | 70 ms | 339 ms | 0 |
 
-## Example Questions for Ask CortexBI
+The test fails if more than 1% of requests fail, or if p95 goes over 400 ms for lists or 800 ms for an analysis's full results. The first 100-user run turned up connection resets between the web server and the API: uvicorn was closing idle connections (after 5 seconds) just as the proxy reused them. The API image now keeps them open for 75 seconds.
 
-- What is total revenue?
-- Top 3 regions by revenue
-- What changed versus the previous period?
-- What is the forecast for revenue?
-- Are we on target for revenue?
-- Why did anomalies happen?
-- What are the customer segments?
-- Which metrics drive highest profit?
-- What if revenue increases 10%?
-- Plot revenue by region
+## Project layout
 
-## MongoDB Defaults and Examples
-
-Default local setup:
-
-- URI: `mongodb://localhost:27017/`
-- Database: `analytics`
-- Collection: `sales`
-
-Example filter:
-
-```json
-{ "region": "North" }
 ```
-
-Example projection:
-
-```json
-{ "_id": 0, "revenue": 1, "region": 1 }
+apps/api/            FastAPI app, worker jobs, Alembic migrations, API tests
+apps/web/            Next.js app
+packages/cortexbi_core/   analytics, connectors, agents, evals, synthetic datasets
+packages/cortexbi_mcp/    MCP server
+infra/               docker-compose, Dockerfiles, Postgres and storage config
+tests/               characterization tests against the original prototype's numbers
 ```
-
-Sample `mongosh` seed data:
-
-```javascript
-use analytics
-db.sales.insertMany([
-  { order_date: "2025-01-05", region: "North", product: "Analytics Suite", customer_segment: "Enterprise", revenue: 42000, cost: 26000, units: 32 },
-  { order_date: "2025-02-16", region: "East", product: "Analytics Suite", customer_segment: "Enterprise", revenue: 45000, cost: 27500, units: 35 },
-  { order_date: "2025-05-08", region: "North", product: "Analytics Suite", customer_segment: "Enterprise", revenue: 112000, cost: 70500, units: 82 },
-  { order_date: "2025-06-20", region: "South", product: "Reporting Hub", customer_segment: "SMB", revenue: 21500, cost: 14300, units: 16 }
-])
-```
-
-## API Examples
-
-### DummyJSON carts
-
-```text
-Endpoint URL: https://dummyjson.com/carts?limit=30
-Method: GET
-Headers JSON: {}
-Query Params JSON: {}
-Request Body JSON: {}
-Records Path: carts
-```
-
-### DummyJSON products
-
-```text
-Endpoint URL: https://dummyjson.com/products?limit=50
-Method: GET
-Headers JSON: {}
-Query Params JSON: {}
-Request Body JSON: {}
-Records Path: products
-```
-
-## Alert Webhooks
-
-A webhook URL allows CortexBI to POST a JSON payload to another system when alert conditions are met, such as anomaly findings or required human review.
-
-For testing, you can use:
-
-```text
-https://httpbin.org/post
-```
-
-## Project Structure
-
-- `app.py`: Streamlit entry point
-- `src/abia/analysis.py`: analytical computations, anomaly logic, segmentation, lifecycle, and sensitivity analysis
-- `src/abia/graph.py`: LangGraph workflow and orchestration
-- `src/abia/service.py`: service layer and conversational BI logic
-- `src/abia/reporting.py`: Markdown, HTML, and JSON report generation
-- `src/abia/llm.py`: LLM-backed narrative layer with deterministic fallback
-- `src/abia/config.py`: environment-backed configuration
-- `tests/test_pipeline.py`: regression coverage for end-to-end workflow behavior
-
-## Testing
-
-Run the regression suite with:
-
-```powershell
-pytest
-```
-
-## Operational Notes
-
-- CortexBI works without external LLM credentials. In that mode it falls back to deterministic narratives and rule-based question answering where possible.
-- MongoDB imports are lazy so CSV workflows and test runs still work when MongoDB is not available at startup.
-- Analysis history can be persisted in MongoDB for cross-session rerun support.
-- Nested MongoDB and API payloads are flattened before statistical processing.
-
-## Package Metadata
-
-The installable Python package name is `abia`, while the application and UI are presented as CortexBI.

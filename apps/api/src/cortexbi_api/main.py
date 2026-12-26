@@ -14,7 +14,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from . import __version__
 from .deps import ACCESS_COOKIE, REFRESH_COOKIE
 from .errors import install_error_handlers, problem
-from .observability import RequestContextMiddleware, configure_logging
+from .observability import RequestContextMiddleware, configure_logging, log
 from .routers import (
     ai,
     alerts,
@@ -32,6 +32,15 @@ from .routers import (
 )
 from .services import Services, build_services
 from .settings import Settings, get_settings
+from .telemetry import (
+    ARQ_QUEUE,
+    Metrics,
+    MetricsMiddleware,
+    init_sentry,
+    init_tracing,
+    metrics_allowed,
+    render,
+)
 
 API_PREFIX = "/api/v1"
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -83,11 +92,14 @@ def _origin_of(referer: str | None) -> str | None:
 def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(json=settings.env != "development")
+    init_sentry(settings, "api")
+    metrics = Metrics()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         owned = services is None
         app.state.services = services or await build_services(settings)
+        init_tracing(settings, engine=app.state.services.engine)
         try:
             yield
         finally:
@@ -113,6 +125,9 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         expose_headers=["X-Request-ID"],
     )
     app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(MetricsMiddleware, metrics=metrics)  # outermost: times the whole request
+    app.state.metrics = metrics
+    init_tracing(settings, app=app)
 
     api = APIRouter(prefix=API_PREFIX)
     for router in (
@@ -135,6 +150,18 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     ):
         api.include_router(router)
     app.include_router(api)
+
+    @app.get("/metrics", tags=["ops"], include_in_schema=False)
+    async def prometheus_metrics(request: Request) -> Response:
+        # Without METRICS_TOKEN, or with the wrong one, this route doesn't exist.
+        if not metrics_allowed(settings, request.headers.get("Authorization")):
+            return problem(404, "not-found", "Not found", "Not found", request)
+        state: Services = request.app.state.services
+        try:
+            metrics.queue_depth.set(await state.redis.zcard(ARQ_QUEUE))
+        except Exception:  # pragma: no cover - Redis down: keep serving the rest
+            log.warning("metrics.queue_depth_unavailable")
+        return render(metrics)
 
     @app.get("/healthz", tags=["ops"], include_in_schema=False)
     async def healthz() -> dict[str, str]:
