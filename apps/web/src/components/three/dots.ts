@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { isLight } from "./stage";
 
 const vertexShader = /* glsl */ `
   uniform float uScale;
@@ -73,7 +74,7 @@ export class Dots {
       },
       transparent: true,
       depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      blending: additive && !isLight() ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
     this.points = new THREE.Points(geometry, this.material);
     this.points.frustumCulled = false;
@@ -153,7 +154,7 @@ export function hairline(color: THREE.Color, opacity: number) {
     transparent: true,
     opacity,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: isLight() ? THREE.NormalBlending : THREE.AdditiveBlending,
   });
 }
 

@@ -1,21 +1,34 @@
 import { compact } from "@/lib/format";
 
 /**
- * Categorical series colours, in fixed order (never cycled), validated with the dataviz
- * validator on the chart surface #0c1322: lightness band, chroma, adjacent CVD separation
- * (worst deutan ΔE 10.1), normal-vision floor and 3:1 contrast all pass; the first three
- * also pass all-pairs (scatter). Amber is deliberately absent: it means "anomaly".
+ * Colours are theme tokens (see app/globals.css). ECharts draws with plain colour values, so
+ * EChart swaps each "var(--color-…)" for the current theme's value before drawing, and redraws
+ * when the theme changes. Series: fixed order, never cycled, validated for both themes.
  */
-export const SERIES = ["#1f9fd0", "#e24d8b", "#0aac23", "#9887ef", "#00a888"] as const;
+const token = (name: string) => `var(--color-${name})`;
+
+export const SERIES = [1, 2, 3, 4, 5].map((n) => token(`series-${n}`));
 export const MAX_SERIES = SERIES.length;
 export const MAX_SCATTER_SERIES = 3;
-export const ANOMALY = "#f2a93b";
+export const ANOMALY = token("flare");
+export const EMBER = token("ember");
 
-export const INK = { text: "#e7eef7", muted: "#8d9bb3", dim: "#5f6d86", grid: "#1d2943", surface: "#0c1322" };
+/** A lone series is drawn in ink, like the rest of the page; hues only tell several apart. */
+export const ink = (i: number, count: number) => (count === 1 ? token("frost") : SERIES[i]);
+
+export const INK = {
+  text: token("frost"),
+  muted: token("mist"),
+  dim: token("dim"),
+  grid: token("line"),
+  surface: token("deep"),
+  raised: token("raised"),
+  border: token("line-strong"),
+};
 
 export const axisLabel = {
   color: INK.muted,
-  fontFamily: "var(--font-schibsted), ui-sans-serif, system-ui",
+  fontFamily: "Geist, ui-sans-serif, system-ui",
   fontSize: 12,
 };
 
@@ -37,8 +50,8 @@ export const categoryAxis = (data: string[]) => ({
 
 export const tooltip = (trigger: "axis" | "item") => ({
   trigger,
-  backgroundColor: "#121b2e",
-  borderColor: "#2a3a5c",
+  backgroundColor: INK.raised,
+  borderColor: INK.border,
   textStyle: { color: INK.text, fontSize: 13 },
   axisPointer: { type: "line" as const, lineStyle: { color: INK.dim, width: 1 } },
   valueFormatter: (v: unknown) => (typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(v ?? "")),

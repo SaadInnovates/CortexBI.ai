@@ -52,11 +52,15 @@ export default function AuditPage() {
 
   return (
     <div className="grid grid-cols-1 gap-8">
-      <PageHeader title="Audit log" />
-      <p className="-mt-3 max-w-2xl text-mist">
-        Who changed what in {workspace?.name ?? "this workspace"}, newest first. Entries can&rsquo;t be edited or
-        deleted.
-      </p>
+      <PageHeader
+        title="Audit log"
+        description={
+          <>
+            Who changed what in {workspace?.name ?? "this workspace"}, newest first. Entries can&rsquo;t be edited or
+            deleted.
+          </>
+        }
+      />
       {!workspace ? (
         <Spinner label="Loading" />
       ) : !admin ? (
@@ -90,7 +94,7 @@ export default function AuditPage() {
             </p>
           ) : (
             <>
-              <ul aria-label="Audit log" className="divide-y divide-line rounded-xl border border-line">
+              <ul aria-label="Audit log" className="divide-y divide-line rounded-2xl border border-line bg-deep shadow-card">
                 {entries.map((e) => (
                   <Row key={e.id} entry={e} />
                 ))}

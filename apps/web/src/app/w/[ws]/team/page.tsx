@@ -101,7 +101,7 @@ function InviteForm({
   }
 
   return (
-    <section aria-labelledby="invite-heading" className="grid gap-4 rounded-xl border border-line bg-deep/40 p-5">
+    <section aria-labelledby="invite-heading" className="grid gap-4 rounded-2xl border border-line bg-deep shadow-card p-5">
       <h2 id="invite-heading" className="font-semibold">
         Invite someone
       </h2>
@@ -284,13 +284,17 @@ export default function TeamPage() {
 
   return (
     <div className="grid grid-cols-1 gap-8">
-      <PageHeader title="Team" />
-      <p className="-mt-3 max-w-2xl text-mist">
-        Everyone who can open {workspace?.name ?? "this workspace"}.{" "}
-        {admin
-          ? "Invite people by email, including people who don't have a CortexBI account yet."
-          : "An admin can invite people and change roles."}
-      </p>
+      <PageHeader
+        title="Team"
+        description={
+          <>
+            Everyone who can open {workspace?.name ?? "this workspace"}.{" "}
+            {admin
+            ? "Invite people by email, including people who don't have a CortexBI account yet."
+            : "An admin can invite people and change roles."}
+          </>
+        }
+      />
 
       {admin && <InviteForm workspaceId={ws} owner={owner} pending={invitations} />}
 
@@ -303,7 +307,7 @@ export default function TeamPage() {
           <h2 id="members-heading" className="font-semibold">
             Members <span className="font-normal text-dim">({members.length})</span>
           </h2>
-          <ul className="divide-y divide-line rounded-xl border border-line">
+          <ul className="divide-y divide-line rounded-2xl border border-line bg-deep shadow-card">
             {members.map((m) => (
               <MemberRow key={m.user_id} member={m} workspaceId={ws} you={m.user_id === me?.id} viewerRole={workspace.role} />
             ))}
@@ -316,7 +320,7 @@ export default function TeamPage() {
           <h2 id="invitations-heading" className="font-semibold">
             Waiting to join <span className="font-normal text-dim">({invitations.length})</span>
           </h2>
-          <ul className="divide-y divide-line rounded-xl border border-line">
+          <ul className="divide-y divide-line rounded-2xl border border-line bg-deep shadow-card">
             {invitations.map((i) => (
               <InvitationRow key={i.id} invitation={i} workspaceId={ws} owner={owner} />
             ))}

@@ -93,7 +93,7 @@ function WidgetCard({
 
   return (
     <article
-      className={`grid min-w-0 grid-rows-[auto_1fr_auto] gap-3 rounded-xl border border-line bg-deep/50 p-5 ${
+      className={`grid min-w-0 grid-rows-[auto_1fr_auto] gap-3 rounded-2xl border border-line bg-deep shadow-card p-5 ${
         widget.size === "full" ? "lg:col-span-2" : ""
       }`}
     >
@@ -287,7 +287,7 @@ function Title({ workspaceId, dashboard, editable }: { workspaceId: string; dash
   if (!editing) {
     return (
       <div className="min-w-0">
-        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+        <h1 className="display flex items-center gap-2 text-[clamp(2rem,4vw,2.75rem)]">
           {dashboard.name}
           {editable && (
             <button
@@ -414,7 +414,7 @@ export default function DashboardPage() {
       )}
 
       {widgets.length === 0 ? (
-        <section className="grid max-w-xl gap-2 rounded-xl border border-dashed border-line-strong p-8">
+        <section className="grid max-w-xl gap-2 rounded-[1.75rem] border border-line bg-deep p-8 shadow-card">
           <h2 className="font-semibold">Nothing pinned yet</h2>
           <p className="text-mist">
             Open a conversation and choose <span className="text-frost">Pin</span> on a chart or table to add it here.

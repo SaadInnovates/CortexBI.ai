@@ -107,7 +107,7 @@ function CreateKey({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <section aria-labelledby={headingId} className="grid min-w-0 gap-4 rounded-xl border border-line bg-deep/40 p-5">
+    <section aria-labelledby={headingId} className="grid min-w-0 gap-4 rounded-2xl border border-line bg-deep shadow-card p-5">
       <h2 id={headingId} className="font-semibold">
         Create a key
       </h2>
@@ -216,12 +216,16 @@ export default function ApiKeysPage() {
 
   return (
     <div className="grid grid-cols-1 gap-8">
-      <PageHeader title="API keys" />
-      <p className="-mt-3 max-w-2xl text-mist">
-        Let scripts and other tools use {workspace?.name ?? "this workspace"} through the API. Send the key in an{" "}
-        <code className="font-mono text-sm text-frost">Authorization: Bearer</code> header. A key works only in this
-        workspace.
-      </p>
+      <PageHeader
+        title="API keys"
+        description={
+          <>
+            Let scripts and other tools use {workspace?.name ?? "this workspace"} through the API. Send the key in an{" "}
+            <code className="font-mono text-sm text-frost">Authorization: Bearer</code> header. A key works only in this
+            workspace.
+          </>
+        }
+      />
       {!workspace ? (
         <Spinner label="Loading" />
       ) : !admin ? (
@@ -236,7 +240,7 @@ export default function ApiKeysPage() {
           ) : keys.length === 0 ? (
             <p className="text-sm text-dim">No keys yet. Keys you create appear here, with when each was last used.</p>
           ) : (
-            <ul aria-label="API keys" className="divide-y divide-line rounded-xl border border-line">
+            <ul aria-label="API keys" className="divide-y divide-line rounded-2xl border border-line bg-deep shadow-card">
               {keys.map((k) => (
                 <KeyRow key={k.id} apiKey={k} workspaceId={ws} />
               ))}

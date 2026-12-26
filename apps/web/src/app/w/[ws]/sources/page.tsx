@@ -52,7 +52,7 @@ function ConnectionRow({ connection, workspaceId, admin }: { connection: Connect
   }
 
   return (
-    <li className="grid gap-3 rounded-xl border border-line px-5 py-4">
+    <li className="grid gap-3 rounded-2xl border border-line bg-deep shadow-card px-5 py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-signal" />
@@ -121,13 +121,17 @@ export default function SourcesPage() {
   const empty = connections?.length === 0;
   return (
     <div className="grid grid-cols-1 gap-8">
-      <PageHeader title="Data sources">
+      <PageHeader
+        title="Data sources"
+        description={
+          <>
+            Connect a database or API once, then import tables from it as datasets. CortexBI only reads. Refresh an
+            imported dataset when you need the latest rows, or schedule its analysis and it refreshes first.
+          </>
+        }
+      >
         {admin && !empty && !adding && <Button onClick={() => setAdding(true)}>Add a data source</Button>}
       </PageHeader>
-      <p className="max-w-2xl text-mist">
-        Connect a database or API once, then import tables from it as datasets. CortexBI only reads. Refresh an
-        imported dataset when you need the latest rows, or schedule its analysis and it refreshes first.
-      </p>
 
       {isPending || !workspace ? (
         <Spinner label="Loading data sources" />

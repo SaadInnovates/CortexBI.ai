@@ -168,7 +168,7 @@ export function ColumnRoles({
     <section aria-labelledby="column-roles" className="grid grid-cols-1 gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="grid gap-1">
-          <h2 id="column-roles" className="text-lg font-semibold">
+          <h2 id="column-roles" className="title text-[1.75rem]">
             Columns
           </h2>
           <p className="max-w-prose text-sm text-mist">
@@ -269,7 +269,7 @@ export function ColumnRoles({
         </Notice>
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-line">
+      <div className="overflow-x-auto rounded-2xl border border-line bg-deep shadow-card">
         <table className="w-full min-w-[46rem] text-sm">
           <caption className="sr-only">
             Each column with its detected type and the role the analysis gives

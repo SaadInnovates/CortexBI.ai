@@ -34,7 +34,7 @@ export function Progress({ events }: { events: RunEvent[] }) {
               aria-hidden="true"
               className={`grid size-5 place-items-center rounded-full border text-[0.65rem] ${
                 state === "done"
-                  ? "border-signal bg-signal text-abyss"
+                  ? "border-signal bg-signal text-on-signal"
                   : state === "active"
                     ? "animate-pulse border-signal"
                     : "border-line-strong"

@@ -104,23 +104,23 @@ export function Specimen() {
   );
 
   return (
-    <figure className="rounded-xl border border-line bg-deep/90 shadow-[0_30px_80px_-40px_rgba(67,211,238,0.35)]">
-      <div className="border-b border-line px-6 py-4">
+    <figure className="overflow-hidden rounded-2xl border border-line bg-deep shadow-card">
+      <div className="border-b border-line px-6 py-5">
         <p className="text-sm text-mist">You asked</p>
         <p className="mt-1 text-lg">Why did revenue jump in December?</p>
       </div>
-      <blockquote className="px-6 py-5 text-lg leading-relaxed">
+      <blockquote className="px-6 py-6 text-lg leading-relaxed">
         Revenue rose to {r("dec", "$2.68M")} in December 2025, up {r("pct", "24.5%")} from {r("nov", "$2.16M")} in
         November. Insights Cloud drove most of it: {r("cloud", "$359.7K")} of the {r("total", "$527.7K")} increase,
         or {r("share", "68%")}.
       </blockquote>
-      <div id={panelId} aria-live="polite" className="border-t border-line bg-abyss/60 px-6 py-5">
+      <div id={panelId} aria-live="polite" className="border-t border-line bg-raised px-6 py-5">
         {evidence ? (
           <div className="grid gap-4">
             <p className="text-sm text-mist">
               <span className="text-frost">{evidence.label}</span>, computed by this query on the sample retail data:
             </p>
-            <pre className="overflow-x-auto whitespace-pre-wrap rounded-md border border-line bg-deep p-4 font-mono text-[0.8rem] leading-relaxed text-mist">
+            <pre className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-line bg-deep p-4 font-mono text-[0.8rem] leading-relaxed text-mist">
               <code>{evidence.sql}</code>
             </pre>
             <table className="w-full text-sm">
@@ -137,7 +137,7 @@ export function Specimen() {
                 {evidence.rows.map((row, i) => (
                   <tr
                     key={row[0]}
-                    className={i === evidence.highlight ? "text-signal" : "text-mist"}
+                    className={i === evidence.highlight ? "font-medium text-ember-ink" : "text-mist"}
                   >
                     {row.map((value, j) => (
                       <td key={evidence.columns[j]} className={`py-0.5 ${j > 0 ? "text-right tabular-nums" : ""}`}>

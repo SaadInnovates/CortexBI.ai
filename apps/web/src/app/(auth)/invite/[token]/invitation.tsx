@@ -41,7 +41,7 @@ export function Invitation() {
   if (preview.error || !preview.data) {
     return (
       <div className="grid gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight">This invitation link doesn&rsquo;t work</h1>
+        <h1 className="display text-[2.25rem]">This invitation link doesn&rsquo;t work</h1>
         <p className="text-mist">{preview.error?.message}</p>
         <p className="text-mist">Ask the person who invited you to send a new invitation.</p>
         <LinkButton href="/login" tone="quiet" className="h-11 w-fit">
@@ -71,7 +71,7 @@ export function Invitation() {
   return (
     <div className="grid gap-6">
       <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="display text-[2.25rem]">
           {by} invited you to {invite.workspace_name}
         </h1>
         <p className="text-mist">

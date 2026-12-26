@@ -1,6 +1,7 @@
 "use client";
 
 import { EChart, type EChartsOption } from "@/components/charts/echart";
+import { INK, SERIES } from "@/components/charts/theme";
 import { agentLabel, money, seconds } from "@/components/chat/trace";
 import { Button, Notice, PageHeader, Spinner } from "@/components/ui";
 import { type AiUsage, type UsageBreakdown } from "@/lib/api/client";
@@ -19,11 +20,11 @@ function BudgetMeter({ usage }: { usage: AiUsage }) {
   const tone = pct >= 100 ? "bg-danger" : pct >= 80 ? "bg-flare" : "bg-signal";
   const month = new Date().toLocaleString("en-US", { month: "long" });
   return (
-    <section aria-labelledby="month" className="rounded-xl border border-line bg-deep p-6">
+    <section aria-labelledby="month" className="rounded-2xl border border-line bg-deep shadow-card p-6">
       <h2 id="month" className="text-sm text-mist">
         Spent in {month}
       </h2>
-      <p className="mt-1 text-4xl font-semibold tracking-tight tabular-nums">{money(spent)}</p>
+      <p className="display mt-2 text-[3.5rem] tabular-nums">{money(spent)}</p>
       {budget != null ? (
         <>
           <div
@@ -57,7 +58,7 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
   return (
     <div className="px-5 py-4">
       <dt className="text-sm text-mist">{label}</dt>
-      <dd className="mt-1 text-xl font-semibold tabular-nums">{value}</dd>
+      <dd className="title mt-1 text-[1.75rem] tabular-nums">{value}</dd>
       {detail && <dd className="text-xs text-dim">{detail}</dd>}
     </div>
   );
@@ -66,43 +67,43 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
 function DailyChart({ usage }: { usage: AiUsage }) {
   const option = useMemo<EChartsOption>(() => {
     const days = usage.daily.map((d) => new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }));
-    const bar = { type: "bar", stack: "cost", barMaxWidth: 18, itemStyle: { borderColor: "#0c1322", borderWidth: 1 } };
+    const bar = { type: "bar", stack: "cost", barMaxWidth: 18, itemStyle: { borderColor: INK.surface, borderWidth: 1 } };
     return {
       grid: { left: 8, right: 8, top: 36, bottom: 4, containLabel: true },
-      legend: { top: 0, left: 0, icon: "roundRect", itemWidth: 10, itemHeight: 10, textStyle: { color: "#8d9bb3" } },
+      legend: { top: 0, left: 0, icon: "roundRect", itemWidth: 10, itemHeight: 10, textStyle: { color: INK.muted } },
       tooltip: {
         trigger: "axis",
-        axisPointer: { type: "shadow", shadowStyle: { color: "rgba(67,211,238,0.06)" } },
-        backgroundColor: "#121b2e",
-        borderColor: "#2a3a5c",
-        textStyle: { color: "#e7eef7", fontSize: 12 },
+        axisPointer: { type: "shadow", shadowStyle: { color: INK.raised } },
+        backgroundColor: INK.raised,
+        borderColor: INK.border,
+        textStyle: { color: INK.text, fontSize: 12 },
         valueFormatter: (v: unknown) => money(Number(v)),
       },
       xAxis: {
         type: "category",
         data: days,
-        axisLine: { lineStyle: { color: "#1d2943" } },
+        axisLine: { lineStyle: { color: INK.grid } },
         axisTick: { show: false },
-        axisLabel: { color: "#5f6d86", hideOverlap: true },
+        axisLabel: { color: INK.dim, hideOverlap: true },
       },
       yAxis: {
         type: "value",
-        splitLine: { lineStyle: { color: "#1d2943" } },
-        axisLabel: { color: "#5f6d86", formatter: (v: number) => money(v) },
+        splitLine: { lineStyle: { color: INK.grid } },
+        axisLabel: { color: INK.dim, formatter: (v: number) => money(v) },
       },
       series: [
-        { ...bar, name: "Questions", data: usage.daily.map((d) => d.chat_cost_usd), itemStyle: { ...bar.itemStyle, color: "#06aec7" } },
+        { ...bar, name: "Questions", data: usage.daily.map((d) => d.chat_cost_usd), itemStyle: { ...bar.itemStyle, color: SERIES[0] } },
         {
           ...bar,
           name: "Column roles",
           data: usage.daily.map((d) => d.other_cost_usd ?? 0),
-          itemStyle: { ...bar.itemStyle, color: "#d18b0a" },
+          itemStyle: { ...bar.itemStyle, color: SERIES[1] },
         },
         {
           ...bar,
           name: "Analysis summaries",
           data: usage.daily.map((d) => d.analysis_cost_usd),
-          itemStyle: { ...bar.itemStyle, color: "#9280e5", borderRadius: [3, 3, 0, 0] },
+          itemStyle: { ...bar.itemStyle, color: SERIES[2], borderRadius: [4, 4, 0, 0] },
         },
       ],
     };
@@ -114,7 +115,7 @@ function Breakdown({ title, rows, label }: { title: string; rows: UsageBreakdown
   const max = Math.max(...rows.map((r) => r.cost_usd), 0);
   const total = rows.reduce((sum, r) => sum + r.cost_usd, 0);
   return (
-    <section aria-label={title} className="overflow-hidden rounded-xl border border-line">
+    <section aria-label={title} className="overflow-hidden rounded-2xl border border-line bg-deep shadow-card">
       <h2 className="border-b border-line bg-deep px-5 py-3 text-sm font-semibold">{title}</h2>
       {rows.length === 0 ? (
         <p className="px-5 py-6 text-sm text-dim">No AI calls in this period.</p>
@@ -131,7 +132,7 @@ function Breakdown({ title, rows, label }: { title: string; rows: UsageBreakdown
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map((row) => (
-              <tr key={row.name} className="hover:bg-deep/60">
+              <tr key={row.name} className="hover:bg-deep">
                 <td className="w-full max-w-0 min-w-40 px-5 py-2.5">
                   <p className="truncate" title={label(row.name)}>{label(row.name)}</p>
                   <div className="mt-1.5 h-1 rounded-full bg-raised" aria-hidden>
@@ -171,7 +172,7 @@ function BudgetForm({ workspaceId, current }: { workspaceId: string; current: nu
   }
 
   return (
-    <form onSubmit={submit} className="rounded-xl border border-line p-5">
+    <form onSubmit={submit} className="rounded-2xl border border-line bg-deep shadow-card p-5">
       <h2 className="text-sm font-semibold">Monthly AI budget</h2>
       <p className="mt-1 max-w-prose text-sm text-mist">
         When this month&rsquo;s spend reaches the limit, new questions and analyses are paused until the next month.
@@ -220,7 +221,7 @@ export default function UsagePage() {
 
   return (
     <div className="grid grid-cols-1 gap-8">
-      <PageHeader title="AI usage">
+      <PageHeader title="AI usage" description="What the AI agents cost this workspace, by day, by agent and by model.">
         <div role="group" aria-label="Period" className="flex rounded-lg border border-line p-0.5">
           {RANGES.map((range) => (
             <button
@@ -244,7 +245,7 @@ export default function UsagePage() {
         <>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
             <BudgetMeter usage={usage} />
-            <dl className="grid grid-cols-2 divide-line rounded-xl border border-line sm:grid-cols-4 sm:divide-x [&>div:nth-child(n+3)]:border-t [&>div:nth-child(n+3)]:border-line sm:[&>div:nth-child(n+3)]:border-t-0">
+            <dl className="grid grid-cols-2 divide-line rounded-2xl border border-line bg-deep shadow-card sm:grid-cols-4 sm:divide-x [&>div:nth-child(n+3)]:border-t [&>div:nth-child(n+3)]:border-line sm:[&>div:nth-child(n+3)]:border-t-0">
               <Stat label={`Last ${usage.days} days`} value={money(usage.totals.cost_usd)} />
               <Stat label="Model calls" value={count(usage.totals.calls)} />
               <Stat
@@ -260,7 +261,7 @@ export default function UsagePage() {
             </dl>
           </div>
 
-          <section aria-labelledby="daily" className="rounded-xl border border-line p-5">
+          <section aria-labelledby="daily" className="rounded-2xl border border-line bg-deep shadow-card p-5">
             <h2 id="daily" className="mb-3 text-sm font-semibold">
               Spend per day
             </h2>

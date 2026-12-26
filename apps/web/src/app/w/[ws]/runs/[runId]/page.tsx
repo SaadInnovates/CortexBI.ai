@@ -62,7 +62,7 @@ export default function RunPage() {
       {active && (
         <section aria-labelledby="progress" className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <div className="grid grid-cols-1 gap-5">
-            <h2 id="progress" className="text-lg font-semibold">
+            <h2 id="progress" className="title text-[1.75rem]">
               {run.status === "queued" ? "Waiting for a worker" : "Working on it"}
             </h2>
             <Progress events={events} />

@@ -99,7 +99,10 @@ export default function AlertsPage() {
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Alerts">
+      <PageHeader
+        title="Alerts"
+        description="Every analysis is checked for sharp changes, unusual periods, falling forecasts, missed targets and revenue that depends on one customer or region. Anything worth a look shows up here."
+      >
         <LinkButton tone="quiet" href={`/w/${ws}/alerts/notifications`}>
           <BellRing aria-hidden className="size-4" />
           Notifications
@@ -136,9 +139,9 @@ export default function AlertsPage() {
         unreadOnly ? (
           <p className="text-mist">You&apos;re all caught up.</p>
         ) : (
-          <section className="grid max-w-xl gap-3 rounded-xl border border-dashed border-line-strong p-8">
+          <section className="grid max-w-xl gap-3 rounded-[1.75rem] border border-line bg-deep p-8 shadow-card">
             <Bell aria-hidden className="size-6 text-signal" />
-            <h2 className="text-lg font-semibold">Nothing needs your attention yet</h2>
+            <h2 className="title text-[1.5rem]">Nothing needs your attention yet</h2>
             <p className="text-mist">
               Every analysis is checked for sharp changes, unusual periods, falling forecasts, missed targets and
               revenue that depends on one customer or region. Anything worth a look shows up here.
@@ -149,7 +152,7 @@ export default function AlertsPage() {
           </section>
         )
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+        <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-deep shadow-card">
           {data.items.map((alert) => (
             <AlertRow key={alert.id} alert={alert} workspaceId={ws} />
           ))}

@@ -13,8 +13,8 @@ export default function SharedDashboardPage() {
 
   return (
     <div className="min-h-dvh">
-      <header className="border-b border-line bg-deep">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3 lg:px-10">
+      <header>
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 pt-5 lg:px-10">
           <Link href="/" className="w-fit">
             <Wordmark />
           </Link>
@@ -26,7 +26,7 @@ export default function SharedDashboardPage() {
           <Spinner label="Loading dashboard" />
         ) : error ? (
           <div className="grid max-w-lg gap-3">
-            <h1 className="text-2xl font-semibold">This link doesn&rsquo;t work</h1>
+            <h1 className="display text-[2.25rem]">This link doesn&rsquo;t work</h1>
             <p className="text-mist">
               It may have been turned off or replaced with a new one. Ask the person who shared it for the current
               link.
@@ -34,10 +34,10 @@ export default function SharedDashboardPage() {
           </div>
         ) : (
           <>
-            <header className="border-b border-line pb-6">
+            <header className="pb-2">
               <p className="text-sm text-dim">{dashboard.workspace_name}</p>
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight">{dashboard.name}</h1>
-              {dashboard.description && <p className="mt-2 max-w-prose text-mist">{dashboard.description}</p>}
+              <h1 className="display mt-2 text-[clamp(2.25rem,4.2vw,3.25rem)]">{dashboard.name}</h1>
+              {dashboard.description && <p className="mt-3 max-w-prose text-mist">{dashboard.description}</p>}
               <p className="mt-3 text-xs text-dim">Updated {ago(dashboard.updated_at)}</p>
             </header>
             {dashboard.widgets.length === 0 ? (
@@ -47,11 +47,11 @@ export default function SharedDashboardPage() {
                 {dashboard.widgets.map((widget) => (
                   <article
                     key={widget.id}
-                    className={`grid min-w-0 content-start gap-3 rounded-xl border border-line bg-deep/50 p-5 ${
+                    className={`grid min-w-0 content-start gap-3 rounded-2xl border border-line bg-deep shadow-card p-5 ${
                       widget.size === "full" ? "lg:col-span-2" : ""
                     }`}
                   >
-                    <h2 className="font-semibold">{widget.title}</h2>
+                    <h2 className="title text-lg">{widget.title}</h2>
                     <WidgetView widget={widget} />
                   </article>
                 ))}

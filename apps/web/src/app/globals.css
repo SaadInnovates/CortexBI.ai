@@ -1,28 +1,46 @@
 @import "tailwindcss";
 
+/* dark: follows the theme toggle (and the always-dark sidebar), not the OS setting. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .theme-dark, .theme-dark *));
+
 /*
-  CortexBI tokens. Colours come from the brand video and each accent has one meaning:
-  signal = computed evidence and primary actions, agent = AI agent activity,
+  CortexBI tokens. Light is the default; [data-theme="dark"] swaps every value at once.
+  Names are roles, not colours: abyss = page, deep = card, raised = inset or hover,
+  frost = main text, mist = secondary text, dim = hints.
+  Accents each have one meaning: signal = actions (black pill on light, white on dark),
+  ember = the one number that matters most on a screen, agent = AI agent activity,
   flare = anomalies only. Never use an accent for decoration.
 */
 @theme {
-  --color-abyss: #070b14;
-  --color-deep: #0c1322;
-  --color-raised: #121b2e;
-  --color-line: #1d2943;
-  --color-line-strong: #2a3a5c;
-  --color-frost: #e7eef7;
-  --color-mist: #8d9bb3;
-  --color-dim: #5f6d86;
-  --color-signal: #43d3ee;
-  --color-signal-deep: #0e7f96;
-  --color-agent: #a291f7;
-  --color-flare: #f2a93b;
-  --color-danger: #f0717a;
-  --color-ok: #5fd4a0;
+  --color-abyss: #e4e4e8;
+  --color-deep: #fbfbfc;
+  --color-raised: #efeff2;
+  --color-line: #dcdce2;
+  --color-line-strong: #c6c6ce;
+  --color-frost: #111114;
+  --color-mist: #4f4f59;
+  --color-dim: #5c5c66;
+  --color-signal: #111114;
+  --color-on-signal: #ffffff;
+  --color-ember: #ff4f17;
+  --color-ember-ink: #b83305;
+  --color-agent: #6a4ce2;
+  --color-flare: #925700;
+  --color-danger: #c0233a;
+  --color-ok: #0e6f3f;
 
-  --font-sans: var(--font-schibsted), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-funnel), var(--font-geist), ui-sans-serif, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  /* Generous, soft corners. Cards use xl and 2xl; inputs md; buttons are pills. */
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.75rem;
+
+  --shadow-card: 0 1px 2px rgb(17 17 20 / 0.04), 0 8px 24px -12px rgb(17 17 20 / 0.12);
 
   /* Type scale: major third (1.25) from 16px. */
   --text-xs: 0.8rem;
@@ -36,7 +54,49 @@
 }
 
 :root {
+  color-scheme: light;
+  /* Chart series, fixed order, never cycled. Validated with the dataviz validator on each
+     theme's card (#fbfbfc light, #1a1a1d dark): every check passes, all >= 3:1. Amber is
+     left out on purpose: it means "anomaly". Plain variables, not @theme: no utility uses
+     them, and Tailwind drops unused theme values (charts read them at runtime). */
+  --color-series-1: #257de0;
+  --color-series-2: #dc4f8a;
+  --color-series-3: #008a17;
+  --color-series-4: #6a4ce2;
+  --color-series-5: #00977a;
+  /* Light from above: a soft glow at the top of the page and a sheen across each card. */
+  --glow: rgb(255 255 255 / 0.85);
+  --sheen: linear-gradient(180deg, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0) 55%);
+}
+
+/* .theme-dark gives one region (the app sidebar) the dark values in either theme. */
+:root[data-theme="dark"],
+.theme-dark {
   color-scheme: dark;
+  --color-abyss: #111113;
+  --color-deep: #1a1a1d;
+  --color-raised: #232327;
+  --color-line: #2c2c31;
+  --color-line-strong: #3d3d44;
+  --color-frost: #f2f2f4;
+  --color-mist: #a6a6b0;
+  --color-dim: #8f8f99;
+  --color-signal: #f2f2f4;
+  --color-on-signal: #111113;
+  --color-ember: #ff5a24;
+  --color-ember-ink: #ff7a4d;
+  --color-agent: #a291f7;
+  --color-flare: #f2a93b;
+  --color-danger: #f0717a;
+  --color-ok: #5fd4a0;
+  --color-series-1: #338ced;
+  --color-series-2: #e24d8b;
+  --color-series-3: #0aac23;
+  --color-series-4: #9887ef;
+  --color-series-5: #00a888;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.7);
+  --glow: rgb(255 255 255 / 0.075);
+  --sheen: linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0) 55%);
 }
 
 html {
@@ -48,10 +108,51 @@ html {
 body {
   font-family: var(--font-sans);
   line-height: 1.55;
+  background-image: radial-gradient(90% 60% at 50% -15%, var(--glow), transparent 70%);
+  background-attachment: fixed;
+}
+
+/* Cards (every card carries shadow-card) and the sidebar catch the light. */
+.shadow-card,
+.sheen {
+  background-image: var(--sheen);
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--color-signal) 35%, transparent);
+  background: color-mix(in oklab, var(--color-ember) 30%, transparent);
+}
+
+/* Headings: the display face, light, with one heavier phrase where it helps (<strong>). */
+.display {
+  font-family: var(--font-display);
+  font-weight: 300;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  text-wrap: balance;
+}
+.display strong {
+  font-weight: 600;
+}
+
+/* Section headings and big figures inside the app: the display face, regular weight. */
+.title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+/* One orchestrated entrance, on the landing hero only. --d staggers the pieces. */
+.reveal {
+  animation: reveal 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
 }
 
 :focus-visible {
@@ -63,7 +164,7 @@ body {
 /* A cited number: the "receipt". Dotted signal underline, opens its evidence. */
 .receipt {
   color: var(--color-frost);
-  text-decoration: underline dotted var(--color-signal);
+  text-decoration: underline dotted var(--color-ember);
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
   cursor: pointer;
@@ -71,7 +172,7 @@ body {
 }
 .receipt:hover,
 .receipt[aria-expanded="true"] {
-  color: var(--color-signal);
+  color: var(--color-ember-ink);
   text-decoration-style: solid;
 }
 
@@ -81,5 +182,19 @@ body {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Keeps hero text legible over the video: the page colour fades in from the left, top and bottom. */
+.hero-scrim {
+  --s: var(--color-deep);
+  background:
+    linear-gradient(90deg, color-mix(in oklab, var(--s) 94%, transparent) 0%, color-mix(in oklab, var(--s) 72%, transparent) 32%, color-mix(in oklab, var(--s) 10%, transparent) 62%, transparent 80%),
+    linear-gradient(180deg, color-mix(in oklab, var(--s) 80%, transparent) 0%, transparent 18%, transparent 78%, var(--s) 100%);
+}
+/* Narrow screens: the text spans the whole width, so wash the video evenly behind it. */
+@media (max-width: 1023px) {
+  .hero-scrim {
+    background: linear-gradient(180deg, color-mix(in oklab, var(--s) 88%, transparent) 0%, color-mix(in oklab, var(--s) 74%, transparent) 55%, var(--s) 100%);
   }
 }

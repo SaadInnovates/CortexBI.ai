@@ -111,9 +111,9 @@ export default function ConversationPage() {
     <div className="mx-auto grid min-h-[calc(100dvh-6rem)] w-full max-w-4xl grid-rows-[auto_1fr_auto] gap-6">
       <header className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
         <div className="grid grid-cols-1 gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{conversation.title}</h1>
+        <h1 className="display text-[clamp(1.75rem,3.4vw,2.5rem)]">{conversation.title}</h1>
         {dataset && (
-          <p className="text-sm text-mist">
+          <p className="mt-3 text-sm text-mist">
             Answers come from{" "}
             <Link href={`/w/${ws}/datasets/${conversation.dataset_id}`} className="text-frost underline-offset-4 hover:underline">
               {dataset.name}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTheme, type Theme } from "@/components/theme-toggle";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
@@ -52,6 +53,7 @@ export function Stage<S>({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(state);
+  const theme = useTheme();
   const redraw = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -62,6 +64,7 @@ export function Stage<S>({
   useEffect(() => {
     const element = host.current;
     if (!element) return;
+    applyPalette(theme); // scenes read PALETTE while they build, so a theme change rebuilds them
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -160,20 +163,48 @@ export function Stage<S>({
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [setup, fov, cameraZ]);
+  }, [setup, fov, cameraZ, theme]);
 
   return <div ref={host} aria-hidden="true" className={className} />;
 }
 
-export const PALETTE = {
-  signal: new THREE.Color("#43d3ee"),
-  agent: new THREE.Color("#a291f7"),
-  flare: new THREE.Color("#f2a93b"),
-  ok: new THREE.Color("#5fd4a0"),
-  frost: new THREE.Color("#e7eef7"),
-  dim: new THREE.Color("#5f6d86"),
-  line: new THREE.Color("#2a3a5c"),
+/**
+ * Scene colours. Dark: the glowing accents the scenes were drawn with. Light: ink and ember
+ * on the pale page, drawn with normal blending (additive glow vanishes on white).
+ */
+const PALETTES: Record<Theme, Record<"signal" | "agent" | "flare" | "ok" | "frost" | "dim" | "line", string>> = {
+  dark: {
+    signal: "#ff6a33",
+    agent: "#a291f7",
+    flare: "#f2a93b",
+    ok: "#5fd4a0",
+    frost: "#f2f2f4",
+    dim: "#5d5d66",
+    line: "#38383f",
+  },
+  light: {
+    signal: "#e2440f",
+    agent: "#6a4ce2",
+    flare: "#a86400",
+    ok: "#127a45",
+    frost: "#111114",
+    dim: "#a3a3ad",
+    line: "#cfcfd6",
+  },
 };
+
+export const PALETTE = Object.fromEntries(
+  Object.entries(PALETTES.dark).map(([k, v]) => [k, new THREE.Color(v)]),
+) as Record<keyof (typeof PALETTES)["dark"], THREE.Color>;
+
+let lightTheme = false;
+/** True while the light theme is in effect: scenes draw with normal blending instead of additive. */
+export const isLight = () => lightTheme;
+
+function applyPalette(theme: Theme) {
+  lightTheme = theme === "light";
+  for (const [k, v] of Object.entries(PALETTES[theme])) PALETTE[k as keyof typeof PALETTE].set(v);
+}
 
 /** Ease toward a target at a frame-rate independent speed; jumps straight there when still. */
 export const approach = (current: number, target: number, rate: number, dt: number, still = false) =>

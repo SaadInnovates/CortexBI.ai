@@ -283,7 +283,7 @@ export function ConnectionForm({
 
   const showSecret = usesSecret(config);
   return (
-    <form onSubmit={submit} className="grid gap-5 rounded-xl border border-line bg-deep/50 p-5">
+    <form onSubmit={submit} className="grid gap-5 rounded-2xl border border-line bg-deep shadow-card p-5">
       <h2 className="font-semibold">{connection ? `Edit ${connection.name}` : "Add a data source"}</h2>
 
       {!connection && (

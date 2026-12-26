@@ -9,6 +9,7 @@ import {
 } from "echarts/components";
 import * as echarts from "echarts/core";
 import { SVGRenderer } from "echarts/renderers";
+import { useTheme } from "@/components/theme-toggle";
 import { useEffect, useRef } from "react";
 
 echarts.use([
@@ -24,6 +25,20 @@ echarts.use([
 ]);
 
 export type EChartsOption = echarts.EChartsCoreOption;
+
+const VAR = /var\((--[\w-]+)\)/g;
+
+/** Replaces every "var(--token)" in an option with the token's current value (ECharts can't read CSS variables). */
+export function resolveTokens<T>(value: T, read: (name: string) => string): T {
+  if (typeof value === "string") {
+    return (value.includes("var(--") ? value.replace(VAR, (_, name: string) => read(name) || "currentColor") : value) as T;
+  }
+  if (Array.isArray(value)) return value.map((v) => resolveTokens(v, read)) as T;
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveTokens(v, read)])) as T;
+  }
+  return value;
+}
 
 /** Mounts an ECharts instance (SVG renderer: crisp text, smaller output), resizes with its box. */
 export function EChart({ option, label, height = 280 }: { option: EChartsOption; label: string; height?: number }) {
@@ -43,10 +58,13 @@ export function EChart({ option, label, height = 280 }: { option: EChartsOption;
     };
   }, []);
 
+  const theme = useTheme();
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    chart.current?.setOption({ animation: !reduced, ...option }, true);
-  }, [option]);
+    const styles = getComputedStyle(document.documentElement);
+    const resolved = resolveTokens(option, (name) => styles.getPropertyValue(name).trim());
+    chart.current?.setOption({ animation: !reduced, ...resolved }, true);
+  }, [option, theme]);
 
   return <div ref={ref} role="img" aria-label={label} style={{ height }} className="w-full" />;
 }

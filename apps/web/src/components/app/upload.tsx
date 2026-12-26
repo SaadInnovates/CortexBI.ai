@@ -52,7 +52,7 @@ export function Upload({ workspaceId, large = false }: { workspaceId: string; la
         onDrop={onDrop}
         className={`flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed text-center transition-colors ${
           large ? "px-6 py-16" : "px-6 py-8"
-        } ${dragging ? "border-signal bg-signal/5" : "border-line-strong bg-deep/50"}`}
+        } ${dragging ? "border-signal bg-signal/5" : "border-line-strong bg-deep"}`}
       >
         <p className={large ? "text-lg" : ""}>
           {upload.isPending ? "Uploading…" : "Drop a file here, or"}

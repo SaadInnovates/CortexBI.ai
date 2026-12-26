@@ -104,6 +104,8 @@ services:
       dockerfile: infra/docker/web.Dockerfile
       args:
         CORTEXBI_API_URL: http://api:8000
+        NEXT_PUBLIC_HERO_VIDEO_URL: ${NEXT_PUBLIC_HERO_VIDEO_URL:-}
+        NEXT_PUBLIC_HERO_POSTER_URL: ${NEXT_PUBLIC_HERO_POSTER_URL:-}
     image: cortexbi-web:local
     ports: ["3000:3000"]
     depends_on:

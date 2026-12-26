@@ -93,7 +93,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const login = mode === "login";
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">{login ? "Sign in" : "Create your account"}</h1>
+      <h1 className="display text-[2.75rem]">{login ? "Sign in" : "Create your account"}</h1>
       <p className="mt-2 text-mist">
         {login
           ? invite || invitedEmail
@@ -113,7 +113,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           {/* A full page load: the API sends the browser on to Google and back. */}
           <a
             href={`/api/v1/auth/google/start?${googleQuery.toString()}`}
-            className="mt-8 flex h-11 items-center justify-center gap-3 rounded-md border border-line-strong bg-frost/[0.03] text-sm font-medium text-frost transition-colors hover:border-mist hover:bg-raised focus-visible:outline-2 focus-visible:outline-signal"
+            className="mt-8 flex h-11 items-center justify-center gap-3 rounded-full border border-line-strong bg-deep text-sm font-medium text-frost transition-colors hover:border-mist hover:bg-raised focus-visible:outline-2 focus-visible:outline-signal"
           >
             <GoogleMark />
             Continue with Google
@@ -157,7 +157,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         {login ? "New to CortexBI? " : "Already have an account? "}
         <Link
           href={`${login ? "/signup" : "/login"}${params.size > 0 ? `?${params.toString()}` : ""}`}
-          className="text-signal underline-offset-4 hover:underline"
+          className="font-medium text-frost underline underline-offset-4 hover:text-ember-ink"
         >
           {login ? "Create an account" : "Sign in"}
         </Link>

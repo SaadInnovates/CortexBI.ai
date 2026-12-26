@@ -190,7 +190,7 @@ export default function DatasetPage() {
         <>
           <section aria-labelledby="analyses" className="grid grid-cols-1 gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 id="analyses" className="text-lg font-semibold">
+              <h2 id="analyses" className="title text-[1.75rem]">
                 Analyses
               </h2>
               <ScheduleControl
@@ -201,7 +201,7 @@ export default function DatasetPage() {
               />
             </div>
             {runs && runs.length > 0 ? (
-              <ul className="divide-y divide-line rounded-xl border border-line">
+              <ul className="divide-y divide-line rounded-2xl border border-line bg-deep shadow-card">
                 {runs.map((run) => (
                   <li key={run.id}>
                     <Link
@@ -238,7 +238,7 @@ export default function DatasetPage() {
               <figure className="grid gap-1">
                 <DotColumns className="h-48 sm:h-56" bars={columnBars(profile.columns, model)} />
                 <figcaption className="text-xs text-dim">
-                  Each bar is a column, as tall as its number of distinct values. Cyan bars are measures and time,
+                  Each bar is a column, as tall as its number of distinct values. Orange bars are measures and time,
                   violet bars are categories, grey bars are identifiers and other columns.
                 </figcaption>
               </figure>
@@ -247,7 +247,7 @@ export default function DatasetPage() {
 
           {preview && (
             <section aria-labelledby="preview" className="grid grid-cols-1 gap-4">
-              <h2 id="preview" className="text-lg font-semibold">
+              <h2 id="preview" className="title text-[1.75rem]">
                 First rows
               </h2>
               <DataTable caption="First rows of the dataset" columns={preview.columns} rows={preview.rows} />

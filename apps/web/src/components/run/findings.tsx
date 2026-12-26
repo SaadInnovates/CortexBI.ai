@@ -13,7 +13,7 @@ function Section({ id, heading, intro, children }: { id: string; heading: string
   return (
     <section aria-labelledby={id} className="grid grid-cols-1 gap-5 border-t border-line pt-8">
       <div>
-        <h2 id={id} className="text-xl font-semibold tracking-tight">
+        <h2 id={id} className="title text-[1.75rem]">
           {heading}
         </h2>
         {intro && <p className="mt-1 max-w-3xl text-mist">{intro}</p>}
@@ -32,7 +32,7 @@ function KeyFigures({ result }: { result: AnalysisResult }) {
           .map((kpi) => (
           <div key={kpi.id}>
             <dt className="text-sm text-mist">{kpi.label}</dt>
-            <dd className="mt-1 text-2xl font-semibold tracking-tight">{formatValue(kpi.value, kpi.unit)}</dd>
+            <dd className="title mt-1 text-[2rem] tabular-nums">{formatValue(kpi.value, kpi.unit)}</dd>
           </div>
         ))}
       </dl>
@@ -71,7 +71,7 @@ function TrendsAndForecasts({ result }: { result: AnalysisResult }) {
           ))}
         </div>
       )}
-      <div role="tabpanel" className="grid grid-cols-1 gap-4 rounded-xl border border-line bg-deep p-5">
+      <div role="tabpanel" className="grid grid-cols-1 gap-4 rounded-2xl border border-line bg-deep shadow-card p-5">
         <p>
           {title(trend.metric)} moved {signedPct(trend.total_change_pct)} over the period
           {trend.significant ? ", a steady trend rather than noise." : ", but the movement isn't a reliable trend."}

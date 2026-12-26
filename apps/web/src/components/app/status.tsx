@@ -5,14 +5,14 @@ type RunStatus = Schemas["RunStatus"];
 
 const DATASET: Record<DatasetStatus, { label: string; dot: string }> = {
   pending: { label: "Waiting to process", dot: "bg-mist" },
-  ingesting: { label: "Processing", dot: "bg-signal animate-pulse" },
+  ingesting: { label: "Processing", dot: "bg-ember animate-pulse" },
   ready: { label: "Ready", dot: "bg-ok" },
   failed: { label: "Couldn't process", dot: "bg-danger" },
 };
 
 const RUN: Record<RunStatus, { label: string; dot: string }> = {
   queued: { label: "Queued", dot: "bg-mist" },
-  running: { label: "Analysing", dot: "bg-signal animate-pulse" },
+  running: { label: "Analysing", dot: "bg-ember animate-pulse" },
   awaiting_review: { label: "Needs review", dot: "bg-agent" },
   succeeded: { label: "Complete", dot: "bg-ok" },
   failed: { label: "Failed", dot: "bg-danger" },

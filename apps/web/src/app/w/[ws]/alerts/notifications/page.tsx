@@ -212,7 +212,7 @@ function ChannelForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-5 rounded-xl border border-line bg-deep/50 p-5">
+    <form onSubmit={submit} className="grid gap-5 rounded-2xl border border-line bg-deep shadow-card p-5">
       <h2 className="font-semibold">{channel ? `Edit ${channel.name}` : "Add a channel"}</h2>
       {!channel && <Choice legend="Send alerts by" name="kind" options={KINDS} value={kind} onChange={setKind} />}
       {emailOff && (
@@ -321,7 +321,7 @@ function ChannelRow({ channel, workspaceId, admin }: { channel: Channel; workspa
   const problem = update.error ?? remove.error ?? test.error ?? rotate.error;
 
   return (
-    <li className="grid gap-3 rounded-xl border border-line px-5 py-4">
+    <li className="grid gap-3 rounded-2xl border border-line bg-deep shadow-card px-5 py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <Icon aria-hidden className={`mt-0.5 size-5 shrink-0 ${channel.enabled ? "text-signal" : "text-dim"}`} />
@@ -466,7 +466,15 @@ export default function NotificationsPage() {
         <Link href={`/w/${ws}/alerts`} className="w-fit text-sm text-dim hover:text-mist">
           Alerts
         </Link>
-        <PageHeader title="Notifications">
+        <PageHeader
+          title="Notifications"
+          description={
+            <>
+              Send alerts to Slack, to teammates by email, or to your own systems, so the team hears about a sharp drop
+              or an unusual month without opening CortexBI. Each alert links back to the analysis behind it.
+            </>
+          }
+        >
           {admin && !adding && channels && channels.length > 0 && channels.length < 5 && (
             <Button
               onClick={() => {
@@ -479,10 +487,6 @@ export default function NotificationsPage() {
           )}
         </PageHeader>
       </div>
-      <p className="max-w-2xl text-mist">
-        Send alerts to Slack, to teammates by email, or to your own systems, so the team hears about a sharp drop or an
-        unusual month without opening CortexBI. Each alert links back to the analysis behind it.
-      </p>
 
       {!admin && workspace && <Notice tone="info">Only owners and admins can change where alerts are sent.</Notice>}
       {notice && (

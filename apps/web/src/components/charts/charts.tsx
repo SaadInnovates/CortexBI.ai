@@ -10,6 +10,7 @@ import {
   SERIES,
   categoryAxis,
   grid,
+  ink,
   legend,
   tooltip,
   valueAxis,
@@ -74,7 +75,7 @@ function queryOption(spec: ChartSpec): { option: EChartsOption; shown: string[];
           name: metric,
           type: "scatter",
           symbolSize: 9,
-          itemStyle: { color: SERIES[i], borderColor: INK.surface, borderWidth: 2 },
+          itemStyle: { color: ink(i, shown.length), borderColor: INK.surface, borderWidth: 2 },
           data: spec.data.map((row) => [num(row[spec.x]), num(row[metric])]),
         })),
       },
@@ -97,7 +98,7 @@ function queryOption(spec: ChartSpec): { option: EChartsOption; shown: string[];
               type: "bar",
               barMaxWidth: 24,
               barGap: "12%",
-              itemStyle: { color: SERIES[i], borderRadius: [4, 4, 0, 0] },
+              itemStyle: { color: ink(i, shown.length), borderRadius: [4, 4, 0, 0] },
               data: spec.data.map((row) => num(row[metric])),
             }
           : {
@@ -106,9 +107,9 @@ function queryOption(spec: ChartSpec): { option: EChartsOption; shown: string[];
               smooth: false,
               showSymbol: false,
               symbolSize: 8,
-              lineStyle: { width: 2, color: SERIES[i], cap: "round", join: "round" },
-              itemStyle: { color: SERIES[i], borderColor: INK.surface, borderWidth: 2 },
-              areaStyle: kind === "area" ? { color: SERIES[i], opacity: 0.1 } : undefined,
+              lineStyle: { width: 2, color: ink(i, shown.length), cap: "round", join: "round" },
+              itemStyle: { color: ink(i, shown.length), borderColor: INK.surface, borderWidth: 2 },
+              areaStyle: kind === "area" ? { color: ink(i, shown.length), opacity: 0.1 } : undefined,
               data: spec.data.map((row) => num(row[metric])),
             },
       ),
@@ -257,7 +258,7 @@ export function ForecastChart({
     const projected = [...pad(points.length - 1), last?.value ?? null, ...forecast.map((f) => f.value)];
     const lower = [...pad(points.length - 1), last?.value ?? null, ...forecast.map((f) => f.lower_80)];
     const band = [...pad(points.length - 1), 0, ...forecast.map((f) => f.upper_80 - f.lower_80)];
-    const color = SERIES[0];
+    const color = INK.text;
     return {
       grid: grid(true),
       legend: { ...legend, data: ["Actual", "Forecast", "80% range"] },

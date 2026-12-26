@@ -49,7 +49,7 @@ export function NarrativeView({ narrative, facts }: { narrative: Narrative; fact
   return (
     <article className="grid grid-cols-1 gap-8">
       <header className="grid grid-cols-1 gap-3">
-        <h2 className="max-w-3xl text-2xl font-semibold leading-snug tracking-tight">{narrative.headline}</h2>
+        <h2 className="title max-w-3xl text-[2.25rem]">{narrative.headline}</h2>
         <p className="max-w-3xl text-lg text-mist">{narrative.summary}</p>
         <p className="text-sm text-dim">
           {narrative.source === "llm"

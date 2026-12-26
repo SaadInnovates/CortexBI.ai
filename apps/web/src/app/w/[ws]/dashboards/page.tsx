@@ -46,15 +46,18 @@ export default function DashboardsPage() {
 
   return (
     <div className="grid grid-cols-1 gap-8">
-      <PageHeader title="Dashboards">{editable && <NewDashboard workspaceId={ws} />}</PageHeader>
+      <PageHeader
+        title="Dashboards"
+        description="Charts and tables pinned from conversations. Refresh them against new data, or share a read-only link."
+      >{editable && <NewDashboard workspaceId={ws} />}</PageHeader>
       {isPending ? (
         <Spinner label="Loading dashboards" />
       ) : error ? (
         <Notice>{error.message}</Notice>
       ) : dashboards.length === 0 ? (
-        <section className="grid max-w-xl gap-3 rounded-xl border border-dashed border-line-strong p-8">
+        <section className="grid max-w-xl gap-3 rounded-[1.75rem] border border-line bg-deep p-8 shadow-card">
           <LayoutGrid aria-hidden className="size-6 text-signal" />
-          <h2 className="text-lg font-semibold">Keep the answers that matter</h2>
+          <h2 className="title text-[1.5rem]">Keep the answers that matter</h2>
           <p className="text-mist">
             In a conversation, choose <span className="text-frost">Pin</span> on any chart or table to add it to a
             dashboard. Arrange them, refresh them against new data, and share a read-only link.
@@ -69,7 +72,7 @@ export default function DashboardsPage() {
             <li key={d.id}>
               <Link
                 href={`/w/${ws}/dashboards/${d.id}`}
-                className="group grid h-full gap-3 rounded-xl border border-line bg-deep/40 p-5 hover:border-line-strong hover:bg-deep"
+                className="group grid h-full gap-3 rounded-2xl border border-line bg-deep shadow-card p-5 hover:border-line-strong hover:bg-deep"
               >
                 <div className="flex items-start justify-between gap-3">
                   <h2 className="font-semibold group-hover:text-signal">{d.name}</h2>

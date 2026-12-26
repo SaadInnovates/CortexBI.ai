@@ -77,7 +77,7 @@ export function Trace({ entries }: { entries: TraceEntry[] }) {
 
   return (
     <details
-      className="group mt-4 rounded-lg border border-line bg-deep/60"
+      className="group mt-4 rounded-xl border border-line bg-deep"
       onToggle={(event) => setOpen((event.target as HTMLDetailsElement).open)}
     >
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm text-mist hover:text-frost">

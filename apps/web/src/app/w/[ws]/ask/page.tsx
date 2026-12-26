@@ -27,14 +27,11 @@ export default function ConversationsPage() {
   return (
     <div className="grid grid-cols-1 gap-10">
       <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="grid grid-cols-1 gap-3">
-          <PageHeader title="Conversations" />
-          <p className="max-w-xl text-mist">
-            A lead agent reads your question and hands the work to a data analyst, who writes and runs SQL, and a
-            chart designer. Each answer shows every query it ran.
-          </p>
-        </div>
-        <Network demo active={[]} className="hidden h-48 lg:block" />
+        <PageHeader
+          title="Conversations"
+          description="A lead agent reads your question and hands the work to a data analyst, who writes and runs SQL, and a chart designer. Each answer shows every query it ran."
+        />
+        <Network demo active={[]} className="hidden h-48 grayscale lg:block" />
       </div>
 
       {ready.length > 0 ? (
@@ -71,7 +68,7 @@ export default function ConversationsPage() {
       {isPending ? (
         <Spinner label="Loading conversations" />
       ) : conversations && conversations.length > 0 ? (
-        <ul className="divide-y divide-line rounded-xl border border-line">
+        <ul className="divide-y divide-line rounded-2xl border border-line bg-deep shadow-card">
           {conversations.map((c) => (
             <li key={c.id}>
               <Link
