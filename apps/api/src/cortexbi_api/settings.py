@@ -90,6 +90,14 @@ class Settings(BaseSettings):
     # Requests per minute for each API key.
     api_key_rate_limit_per_minute: int = 120
 
+    # Public demo: "Try the demo" gives each visitor a temporary workspace with sample data, signed
+    # in as a throwaway account, with a small AI allowance. Both are deleted after demo_hours.
+    demo_enabled: bool = True
+    demo_hours: int = 24
+    demo_ai_budget_usd: float = 0.10
+    demo_max_active: int = 200  # live demo workspaces at once, across all visitors
+    demo_per_ip_per_hour: int = 5
+
     # "Continue with Google" appears once both are set (a Web application OAuth client whose
     # redirect URI is WEB_URL + /api/v1/auth/google/callback).
     google_client_id: str | None = None

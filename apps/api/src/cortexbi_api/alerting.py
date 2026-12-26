@@ -150,13 +150,18 @@ async def run_due_schedules(services: Services, now: datetime | None = None) -> 
 
 
 async def queue_scheduled_run(
-    session: AsyncSession, services: Services, version: DatasetVersion, *, created_by: uuid.UUID | None
+    session: AsyncSession,
+    services: Services,
+    version: DatasetVersion,
+    *,
+    created_by: uuid.UUID | None,
+    scheduled: bool = True,
 ) -> AnalysisRun:
     run = AnalysisRun(
         workspace_id=version.workspace_id,
         dataset_id=version.dataset_id,
         dataset_version_id=version.id,
-        params={"targets": {}, "sensitivity": "medium", "scheduled": True},
+        params={"targets": {}, "sensitivity": "medium", "scheduled": scheduled},
         created_by=created_by,
     )
     session.add(run)

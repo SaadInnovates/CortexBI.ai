@@ -12,7 +12,7 @@ from fastapi import APIRouter, Header, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
-from .. import audit
+from .. import audit, demo
 from ..ai_usage import ensure_within_budget
 from ..db import set_tenant
 from ..deps import EditorCtx, ServicesDep, ViewerCtx, WorkspaceContext, client_ip
@@ -200,6 +200,7 @@ async def email_report(
     run_id: uuid.UUID, body: ReportEmailIn, request: Request, ctx: ViewerCtx, services: ServicesDep
 ) -> ReportEmailOut:
     """Email the report (PDF attached) to members of the workspace. Anyone who can read it may share it."""
+    await demo.forbid_demo_workspace(ctx.session, ctx.workspace_id)
     run = await _finished(ctx, run_id)
     await enforce(
         services.redis, f"report-email:{ctx.user.id}", limit=REPORT_EMAILS_PER_HOUR, window_seconds=3600

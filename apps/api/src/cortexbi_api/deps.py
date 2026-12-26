@@ -79,6 +79,9 @@ async def _api_key_principal(key: str, services: Services, session: AsyncSession
     return Principal(user=user, api_key=row)
 
 
+DEMO_ENDED = "This demo has ended. Start a new one, or create a free account."
+
+
 async def current_principal(request: Request, services: ServicesDep, session: SessionDep) -> Principal:
     token = _bearer_or_cookie(request)
     if not token:
@@ -89,6 +92,8 @@ async def current_principal(request: Request, services: ServicesDep, session: Se
     user = await session.get(User, claims.user_id)
     if user is None or not user.is_active:
         raise Unauthorized("Account not found or disabled")
+    if user.demo_expires_at is not None and user.demo_expires_at <= utcnow():
+        raise Unauthorized(DEMO_ENDED)
     return Principal(user=user)
 
 

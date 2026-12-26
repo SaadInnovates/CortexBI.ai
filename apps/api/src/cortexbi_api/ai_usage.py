@@ -51,10 +51,24 @@ async def month_spend(session: AsyncSession, workspace_id: uuid.UUID, now: datet
 
 async def ensure_within_budget(session: AsyncSession, workspace_id: uuid.UUID) -> None:
     """Refuse new AI work once this month's spend has reached the workspace's limit."""
-    budget = await session.scalar(select(Workspace.ai_monthly_budget_usd).where(Workspace.id == workspace_id))
+    row = (
+        await session.execute(
+            select(Workspace.ai_monthly_budget_usd, Workspace.demo_expires_at).where(
+                Workspace.id == workspace_id
+            )
+        )
+    ).one_or_none()
+    budget = row.ai_monthly_budget_usd if row else None
     if budget is None:
         return
     spent = await month_spend(session, workspace_id)
+    if spent >= budget and row is not None and row.demo_expires_at is not None:
+        raise BudgetExceeded(
+            "The demo's AI allowance is used up. Create a free account to keep asking questions "
+            "and running analyses.",
+            spent_usd=spent,
+            budget_usd=budget,
+        )
     if spent >= budget:
         raise BudgetExceeded(
             f"This workspace has used ${spent:.2f} of its ${budget:.2f} monthly AI budget. "

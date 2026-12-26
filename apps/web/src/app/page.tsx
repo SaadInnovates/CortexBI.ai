@@ -1,5 +1,6 @@
 import { HeroVideo } from "@/components/landing/hero-video";
 import { Specimen } from "@/components/landing/specimen";
+import { TryDemo } from "@/components/landing/try-demo";
 import { Network } from "@/components/three";
 import { LinkButton, Wordmark } from "@/components/ui";
 import Link from "next/link";
@@ -85,14 +86,15 @@ export default function Landing() {
               Upload your sales, subscription or marketing data. CortexBI explains what changed, forecasts what
               comes next and answers your questions, and every figure links to the query that produced it.
             </p>
-            <div className="mt-9 flex flex-wrap gap-3">
-              <LinkButton href="/signup" className="h-12 px-6 text-base">
+            <div className="mt-9 flex flex-wrap items-start gap-3">
+              <TryDemo className="h-12 px-6 text-base" />
+              <LinkButton href="/signup" tone="quiet" className="h-12 px-6 text-base">
                 Create an account
               </LinkButton>
-              <LinkButton href="/login" tone="quiet" className="h-12 px-6 text-base">
-                Sign in
-              </LinkButton>
             </div>
+            <p className="mt-4 text-sm text-dim">
+              The demo needs no account: you get a workspace with sample sales and marketing data for 24 hours.
+            </p>
           </div>
         </div>
       </section>
@@ -175,9 +177,12 @@ export default function Landing() {
         <section className="border-t border-line bg-deep/60">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-6 py-16">
             <p className="text-2xl font-semibold tracking-tight">Try it with your own spreadsheet.</p>
-            <LinkButton href="/signup" className="h-12 px-6 text-base">
-              Create an account
-            </LinkButton>
+            <div className="flex flex-wrap items-start gap-3">
+              <LinkButton href="/signup" className="h-12 px-6 text-base">
+                Create an account
+              </LinkButton>
+              <TryDemo className="h-12 px-6 text-base" label="Or try the demo" />
+            </div>
           </div>
         </section>
       </main>

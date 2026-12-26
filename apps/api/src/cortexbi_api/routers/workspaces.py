@@ -7,7 +7,7 @@ import uuid
 from fastapi import APIRouter, Request, status
 from sqlalchemy import func, select
 
-from .. import audit
+from .. import audit, demo
 from ..deps import AdminCtx, CurrentUser, SessionDep, ViewerCtx, client_ip
 from ..errors import Conflict, Forbidden, NotFound
 from ..models import AuditLog, Membership, ReviewPolicy, Role, User, Workspace
@@ -26,6 +26,7 @@ def _out(workspace: Workspace, role: Role) -> WorkspaceOut:
         review_policy=ReviewPolicy(workspace.review_policy or ReviewPolicy.AUTO),
         ai_monthly_budget_usd=workspace.ai_monthly_budget_usd,
         created_at=workspace.created_at,
+        demo_expires_at=workspace.demo_expires_at,
     )
 
 
@@ -44,6 +45,7 @@ async def list_workspaces(user: CurrentUser, session: SessionDep) -> list[Worksp
 async def create_workspace(
     body: WorkspaceIn, request: Request, user: CurrentUser, session: SessionDep
 ) -> WorkspaceOut:
+    demo.forbid_demo_user(user)  # a demo visitor's only workspace is the one that expires with them
     workspace = Workspace(name=body.name, slug=slugify(body.name), created_by=user.id)
     session.add(workspace)
     await session.flush()

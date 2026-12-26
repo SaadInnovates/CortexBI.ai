@@ -3,7 +3,7 @@
 import { Wordmark } from "@/components/ui";
 import { api } from "@/lib/api/client";
 import { useMe, useUnreadAlerts, useWorkspace, useWorkspaces } from "@/lib/queries";
-import { initials } from "@/lib/format";
+import { ago, initials } from "@/lib/format";
 import { canAdmin, canEdit } from "@/lib/roles";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -86,6 +86,24 @@ function WorkspaceSwitcher({ workspaceId }: { workspaceId: string }) {
   );
 }
 
+/** A demo workspace says so on every page, with when it goes and the way to keep going. */
+function DemoBanner({ expiresAt }: { expiresAt: string }) {
+  return (
+    <div className="mb-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-signal/30 bg-signal/[0.06] px-5 py-4">
+      <p className="max-w-2xl text-sm text-mist">
+        <span className="font-medium text-frost">You&rsquo;re exploring a demo with sample data.</span> Ask questions,
+        run analyses and build dashboards. Everything here is deleted {ago(expiresAt)}.
+      </p>
+      <Link
+        href="/signup"
+        className="shrink-0 rounded-md bg-signal px-4 py-2 text-sm font-semibold text-abyss hover:bg-[#6fe0f4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+      >
+        Create a free account
+      </Link>
+    </div>
+  );
+}
+
 export function Shell({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -103,7 +121,7 @@ export function Shell({ workspaceId, children }: { workspaceId: string; children
       icon: Database,
       active: (p) => p === base || p.includes("/datasets/") || p.includes("/runs/"),
     },
-    ...(canEdit(workspace?.role)
+    ...(canEdit(workspace?.role) && !workspace?.demo_expires_at
       ? [{ href: `${base}/sources`, label: "Data sources", icon: Cable, active: (p: string) => p.startsWith(`${base}/sources`) }]
       : []),
     {
@@ -195,7 +213,7 @@ export function Shell({ workspaceId, children }: { workspaceId: string; children
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm">{me?.name ?? "\u00a0"}</span>
-            <span className="block truncate text-xs text-dim">{me?.email ?? "\u00a0"}</span>
+            <span className="block truncate text-xs text-dim">{me?.demo_expires_at ? "Temporary account" : (me?.email ?? "\u00a0")}</span>
           </span>
           <button type="button" onClick={signOut} aria-label="Sign out" title="Sign out" className="rounded p-1.5 text-dim hover:bg-raised hover:text-frost">
             <LogOut aria-hidden className="size-4" />
@@ -205,7 +223,10 @@ export function Shell({ workspaceId, children }: { workspaceId: string; children
           Sign out
         </button>
       </aside>
-      <main className="mx-auto w-full min-w-0 max-w-6xl px-5 py-8 lg:px-10 lg:py-10">{children}</main>
+      <main className="mx-auto w-full min-w-0 max-w-6xl px-5 py-8 lg:px-10 lg:py-10">
+        {workspace?.demo_expires_at && <DemoBanner expiresAt={workspace.demo_expires_at} />}
+        {children}
+      </main>
       <CommandMenu
         workspaceId={workspaceId}
         pages={nav.map(({ label, href }) => ({ label, href }))}

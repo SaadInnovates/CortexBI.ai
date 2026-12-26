@@ -21,7 +21,8 @@ export function ReportActions({
   workspaceId: string;
   runId: string;
   emailing: boolean;
-  onEmail: () => void;
+  /** Left out where reports can't be emailed (a demo). */
+  onEmail?: () => void;
 }) {
   const download = useDownloadReport(workspaceId, runId);
   const menu = useRef<HTMLDetailsElement>(null);
@@ -67,10 +68,12 @@ export function ReportActions({
           </div>
         </details>
       </div>
-      <Button tone="quiet" onClick={onEmail} aria-expanded={emailing}>
-        <Mail size={16} aria-hidden />
-        Email
-      </Button>
+      {onEmail && (
+        <Button tone="quiet" onClick={onEmail} aria-expanded={emailing}>
+          <Mail size={16} aria-hidden />
+          Email
+        </Button>
+      )}
       {download.error && (
         <span id={errorId} role="alert" className="text-sm text-danger">
           {download.error.message}

@@ -56,6 +56,8 @@ class UserOut(Schema):
     email: str
     name: str
     created_at: datetime
+    # Set for a demo visitor: the account and its workspace are deleted at this time.
+    demo_expires_at: datetime | None = None
 
 
 class AuthOut(BaseModel):
@@ -89,6 +91,13 @@ class WorkspaceOut(Schema):
     review_policy: ReviewPolicy
     ai_monthly_budget_usd: float | None = None
     created_at: datetime
+    # Set for a demo workspace: it's deleted, with everything in it, at this time.
+    demo_expires_at: datetime | None = None
+
+
+class DemoOut(BaseModel):
+    workspace_id: uuid.UUID
+    expires_at: datetime
 
 
 class MemberIn(BaseModel):

@@ -97,6 +97,10 @@ def hash_refresh_token(token: str) -> str:
 
 # API keys: "cbi_" + 256 random bits. Like refresh tokens, only the SHA-256 is stored (the key has
 # far too much entropy for a fast hash to be guessable); the first 12 characters tell keys apart.
+# The password hash of an account with no password (Google-only, or a demo visitor): bcrypt/argon2
+# hashes never start with "!", so no password can match it.
+NO_PASSWORD = "!google"  # noqa: S105 - a marker, not a password
+
 API_KEY_PREFIX = "cbi_"
 API_KEY_SHOWN = 12
 

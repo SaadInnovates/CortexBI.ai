@@ -21,12 +21,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit, google, invites
-from ..deps import ACCESS_COOKIE, REFRESH_COOKIE, CurrentUser, ServicesDep, SessionDep, client_ip
+from ..deps import ACCESS_COOKIE, DEMO_ENDED, REFRESH_COOKIE, CurrentUser, ServicesDep, SessionDep, client_ip
 from ..errors import AppError, Conflict, NotFound, Unauthorized
 from ..models import Membership, RefreshToken, Role, User, Workspace
 from ..ratelimit import enforce
 from ..schemas import AuthOut, AuthProviders, LoginIn, RegisterIn, UserOut
 from ..security import (
+    NO_PASSWORD,
     create_access_token,
     hash_password,
     hash_refresh_token,
@@ -39,7 +40,6 @@ from ..services import Services
 router = APIRouter(prefix="/auth", tags=["auth"])
 REFRESH_PATH = "/api/v1/auth"
 # Accounts made through Google have no password: argon2 can't parse this, so nothing matches it.
-NO_PASSWORD = "!google"  # noqa: S105 - a marker that no password can match, not a password
 log = structlog.get_logger(__name__)
 
 
@@ -284,6 +284,8 @@ async def refresh(
     user = await session.get(User, token.user_id)
     if user is None or not user.is_active:
         raise Unauthorized("Account not found or disabled")
+    if user.demo_expires_at is not None and user.demo_expires_at <= now:
+        raise Unauthorized(DEMO_ENDED)
     token.used_at = now
     return await _issue(services, session, user, response, family=token.family_id)
 

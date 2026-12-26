@@ -90,6 +90,8 @@ class User(IdMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # Google's stable account id ("sub"), once the person has signed in with Google.
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
+    # Set for a public demo visitor's throwaway account: deleted, with its workspace, after this time.
+    demo_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class RefreshToken(IdMixin, Base):
@@ -117,6 +119,8 @@ class Workspace(IdMixin, TimestampMixin, Base):
     )
     # Monthly AI spend limit in USD (calendar month, UTC); None means no limit.
     ai_monthly_budget_usd: Mapped[float | None] = mapped_column(Float)
+    # Set for a public demo workspace: deleted, with everything in it, after this time.
+    demo_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class Membership(IdMixin, TimestampMixin, Base):

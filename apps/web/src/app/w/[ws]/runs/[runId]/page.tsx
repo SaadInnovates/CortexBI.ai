@@ -45,7 +45,12 @@ export default function RunPage() {
           <StatusLabel run={run.status} />
           <span className="text-sm text-dim">Started {ago(run.created_at)}</span>
           {run.status === "succeeded" && (
-            <ReportActions workspaceId={ws} runId={runId} emailing={emailing} onEmail={() => setEmailing((v) => !v)} />
+            <ReportActions
+              workspaceId={ws}
+              runId={runId}
+              emailing={emailing}
+              onEmail={workspace?.demo_expires_at ? undefined : () => setEmailing((v) => !v)}
+            />
           )}
         </PageHeader>
       </div>

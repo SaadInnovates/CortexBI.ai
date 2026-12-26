@@ -146,6 +146,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Demo
+         * @description Create a temporary workspace with sample data and sign in to it. No account needed.
+         */
+        post: operations["start_demo_api_v1_demo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invitations/{token}": {
         parameters: {
             query?: never;
@@ -1895,6 +1915,19 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** DemoOut */
+        DemoOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2553,6 +2586,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Demo Expires At */
+            demo_expires_at?: string | null;
             /** Email */
             email: string;
             /**
@@ -2649,6 +2684,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Demo Expires At */
+            demo_expires_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -2879,6 +2916,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_demo_api_v1_demo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoOut"];
                 };
             };
         };

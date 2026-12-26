@@ -28,10 +28,13 @@ export function ScheduleControl({
   workspaceId,
   datasetId,
   editable,
+  emails = true,
 }: {
   workspaceId: string;
   datasetId: string;
   editable: boolean;
+  /** Whether scheduled reports can be emailed (not in a demo). */
+  emails?: boolean;
 }) {
   const { data: schedule } = useSchedule(workspaceId, datasetId);
   const set = useSetSchedule(workspaceId, datasetId);
@@ -75,7 +78,7 @@ export function ScheduleControl({
         {set.error && <span className="text-danger">{set.error.message}</span>}
       </div>
 
-      {schedule.frequency !== "off" && picking === null && (
+      {emails && schedule.frequency !== "off" && picking === null && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span className="text-mist">
             Each report is emailed to <span className="text-frost">{people(recipients.length)}</span>

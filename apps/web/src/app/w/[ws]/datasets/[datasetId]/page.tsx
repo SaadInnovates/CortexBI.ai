@@ -193,7 +193,12 @@ export default function DatasetPage() {
               <h2 id="analyses" className="text-lg font-semibold">
                 Analyses
               </h2>
-              <ScheduleControl workspaceId={ws} datasetId={datasetId} editable={editor} />
+              <ScheduleControl
+                workspaceId={ws}
+                datasetId={datasetId}
+                editable={editor}
+                emails={!workspace?.demo_expires_at}
+              />
             </div>
             {runs && runs.length > 0 ? (
               <ul className="divide-y divide-line rounded-xl border border-line">

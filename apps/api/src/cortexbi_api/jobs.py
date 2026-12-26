@@ -32,7 +32,7 @@ from cortexbi_core.analytics.models import AnalysisResult, DataProfile, Semantic
 from cortexbi_core.analytics.semantics import semantic_problems
 from cortexbi_core.connectors import ConnectorError
 
-from . import notify, sources
+from . import demo, notify, sources
 from .alerting import queue_scheduled_run, raise_system_alert, record_alerts, run_due_schedules
 from .db import set_tenant, utcnow
 from .events import emit
@@ -64,11 +64,13 @@ async def ingest_dataset(
     version_id: str,
     then_analyse: bool = False,
     run_by: str | None = None,
+    scheduled: bool = True,
 ) -> None:
     """Read an uploaded file, or pull from the dataset's connection, into Parquet and profile it.
 
-    ``then_analyse`` (scheduled refreshes) queues an analysis of the new version once it is ready,
-    or raises an alert saying why the refresh failed.
+    ``then_analyse`` (scheduled refreshes, and a new demo's sample data) queues an analysis of the new
+    version once it is ready, or raises an alert saying why the refresh failed. ``scheduled`` says
+    whether that analysis is a scheduled one (which emails the schedule's report).
     """
     services = _services(ctx)
     ws, vid = uuid.UUID(workspace_id), uuid.UUID(version_id)
@@ -132,7 +134,11 @@ async def ingest_dataset(
         log.info("ingest.done", version_id=version_id, rows=profile.row_count)
         if then_analyse:
             await queue_scheduled_run(
-                session, services, version, created_by=uuid.UUID(run_by) if run_by else None
+                session,
+                services,
+                version,
+                created_by=uuid.UUID(run_by) if run_by else None,
+                scheduled=scheduled,
             )
 
 
@@ -357,6 +363,9 @@ async def send_email(
     ``attachments`` are (filename, content type, bytes) tuples, plain data so the queue can carry them.
     """
     services = _services(ctx)
+    if demo.is_demo_address(to):  # a demo visitor's made-up address: nothing could ever arrive
+        log.info("email.skipped_demo", subject=subject)
+        return
     files = tuple(Attachment(name, kind, data) for name, kind, data in attachments or ())
     try:
         await services.mailer.send(Email(to=to, subject=subject, text=text, html=html, attachments=files))
@@ -405,6 +414,13 @@ async def daily_digests(ctx: dict[str, Any]) -> None:
         log.info("digests.sent", count=sent)
 
 
+async def clean_up_demos(ctx: dict[str, Any]) -> None:
+    """Delete demo workspaces and visitor accounts whose time is up."""
+    services = _services(ctx)
+    async with services.sessions() as session:
+        await demo.cleanup(session, services)
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     ctx["services"] = await build_services(get_settings())
 
@@ -424,6 +440,7 @@ class WorkerSettings:
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(scheduled_analyses, minute={0, 15, 30, 45}, run_at_startup=True),
+        cron(clean_up_demos, minute={5, 35}, run_at_startup=True),
         cron(daily_digests, hour=8, minute=0),  # 08:00 UTC
     ]
     on_startup = startup

@@ -74,7 +74,7 @@ export default function DataHome() {
             </p>
           </div>
           <Upload workspaceId={ws} large />
-          {editor && <SourcesLink workspaceId={ws} />}
+          {editor && !workspace?.demo_expires_at && <SourcesLink workspaceId={ws} />}
           </div>
           <Embedding className="hidden h-80 lg:block" />
         </section>
@@ -83,7 +83,7 @@ export default function DataHome() {
           <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
             <div className="grid gap-3">
               <Upload workspaceId={ws} />
-              {editor && <SourcesLink workspaceId={ws} />}
+              {editor && !workspace?.demo_expires_at && <SourcesLink workspaceId={ws} />}
             </div>
             <Embedding className="hidden h-48 lg:block" />
           </div>
