@@ -47,5 +47,5 @@ evals/results/
 /media/
 # Hero video drafts stay local; the two files the site plays are committed.
 apps/web/public/media/*
-!apps/web/public/media/hero-loop.mp4
-!apps/web/public/media/hero-loop-poster.jpg
+!apps/web/public/media/hero-scrub.mp4
+!apps/web/public/media/hero-scrub-poster.jpg

@@ -1,4 +1,4 @@
-import { VideoHero } from "@/components/landing/video-hero";
+import { ScrollVideoHero } from "@/components/landing/scroll-video";
 import { Specimen } from "@/components/landing/specimen";
 import { TryDemo } from "@/components/landing/try-demo";
 import { Network } from "@/components/three";
@@ -234,8 +234,8 @@ export default function Landing() {
 
   return (
     <main>
-      {/* Full-screen video playing on a loop behind the hero, with chapter captions. */}
-      <VideoHero nav={nav} intro={intro} />
+      {/* Full-screen video behind the hero; scrolling plays it, chapter by chapter. */}
+      <ScrollVideoHero nav={nav} intro={intro} />
 
       <div className="px-2 sm:px-4">
         <div className="mx-auto max-w-[80rem] border-x border-line bg-deep">

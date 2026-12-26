@@ -155,11 +155,6 @@ body {
   }
 }
 
-/* The hero video caption, each time its chapter changes. */
-.caption-in {
-  animation: reveal 500ms ease-out both;
-}
-
 :focus-visible {
   outline: 2px solid var(--color-signal);
   outline-offset: 2px;
