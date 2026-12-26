@@ -44,4 +44,8 @@ Thumbs.db
 evals/results/
 
 # Generated video and frames (large binaries)
-media/
+/media/
+# Hero video drafts stay local; the two files the site plays are committed.
+apps/web/public/media/*
+!apps/web/public/media/hero-loop.mp4
+!apps/web/public/media/hero-loop-poster.jpg

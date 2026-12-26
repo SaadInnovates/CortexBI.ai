@@ -11,7 +11,7 @@ COPY apps/web/package.json apps/web/pnpm-lock.yaml apps/web/pnpm-workspace.yaml 
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
 COPY apps/web ./
 ARG CORTEXBI_API_URL=http://api:8000
-# The hero video and poster on a CDN (public/media is not in the image); empty = /media/... .
+# Optional: serve the hero video and poster from a CDN; empty = the copies in public/media.
 ARG NEXT_PUBLIC_HERO_VIDEO_URL=""
 ARG NEXT_PUBLIC_HERO_POSTER_URL=""
 ENV CORTEXBI_API_URL=$CORTEXBI_API_URL NEXT_OUTPUT=standalone NEXT_TELEMETRY_DISABLED=1 \
