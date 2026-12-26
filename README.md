@@ -95,10 +95,11 @@ Every setting is listed, with what it does, in [`.env.example`](.env.example).
 make check                        # ruff, mypy (strict), and the Python test suites (API tests need `make up`)
 make evals                        # the eval harness offline, for free
 make evals-live                   # golden questions against Groq (uses API credits)
-cd apps/web && pnpm exec eslint src && pnpm exec tsc --noEmit && pnpm exec vitest run && pnpm build
+cd apps/web && pnpm exec eslint src && pnpm typecheck && pnpm exec vitest run && pnpm build
+cd apps/web && pnpm e2e           # Playwright + axe against the running stack (API, worker, web)
 ```
 
-The API tests run against real Postgres, Redis and storage, including the row-level security policies. CI runs all of the above and builds both production images.
+The API tests run against real Postgres, Redis and storage, including the row-level security policies. The end-to-end tests sign up a fresh account each run, upload a file, run and approve an analysis, check a cited number, create a dashboard, and scan every page with axe (WCAG 2.2 AA) in light and dark mode. CI runs all of the above, end-to-end tests included, and builds both production images.
 
 ## Deployment
 

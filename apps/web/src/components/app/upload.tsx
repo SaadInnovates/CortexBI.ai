@@ -79,6 +79,8 @@ export function Upload({ workspaceId, large = false }: { workspaceId: string; la
           accept={ACCEPT}
           className="sr-only"
           tabIndex={-1}
+          aria-label="File to upload"
+          aria-describedby={hintId}
           onChange={(event) => {
             send(event.target.files?.[0]);
             event.target.value = "";

@@ -49,3 +49,8 @@ evals/results/
 apps/web/public/media/*
 !apps/web/public/media/hero-scrub.mp4
 !apps/web/public/media/hero-scrub-poster.jpg
+
+# Playwright end-to-end runs (apps/web/e2e): signed-in state, results and report
+apps/web/e2e/.auth/
+apps/web/e2e/.results/
+apps/web/e2e/.report/

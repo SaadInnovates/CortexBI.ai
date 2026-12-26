@@ -129,7 +129,13 @@ export function DataTable({
   highlight?: (row: Record<string, unknown>) => boolean;
 }) {
   return (
-    <div className="max-h-80 overflow-auto rounded-md border border-line">
+    // Focusable, so keyboard users can scroll a long table with the arrow keys.
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={caption ?? "Table"}
+      className="max-h-80 overflow-auto rounded-md border border-line"
+    >
       <table className="w-full text-sm">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead className="sticky top-0 bg-raised text-left text-mist">

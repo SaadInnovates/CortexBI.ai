@@ -94,6 +94,81 @@ jobs:
       - name: Build
         run: pnpm build
 
+  e2e:
+    # The whole stack (Postgres, Redis, S3, API, worker, built web app) driven by Playwright:
+    # sign up, upload, analyse, approve, dashboards, and an axe scan of every page in both themes.
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cortexbi
+          POSTGRES_PASSWORD: cortexbi
+          POSTGRES_DB: cortexbi
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U cortexbi" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      LLM_PROVIDER: none # template summaries; no AI calls, no keys
+      AUTH_RATE_LIMIT_PER_MINUTE: "100"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Start S3 (SeaweedFS, same config as infra/docker-compose.yml)
+        run: >-
+          docker run -d --name s3 -p 8333:8333
+          -v "$PWD/infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro"
+          chrislusf/seaweedfs:latest server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+      - run: uv python install
+      - run: uv sync --locked
+      - name: Create app role (same as infra/postgres/init.sql) and migrate
+        env:
+          PGPASSWORD: cortexbi
+        run: |
+          psql -h localhost -p 5433 -U cortexbi -d cortexbi -v ON_ERROR_STOP=1 -f infra/postgres/init.sql
+          cd apps/api && uv run alembic upgrade head
+      - name: Start the API and the worker
+        run: |
+          nohup uv run uvicorn cortexbi_api.main:app --port 8000 > api.log 2>&1 &
+          nohup uv run arq cortexbi_api.jobs.WorkerSettings > worker.log 2>&1 &
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: apps/web
+      - run: pnpm build
+        working-directory: apps/web
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: apps/web
+      - name: Wait for the API
+        run: curl --retry 30 --retry-delay 2 --retry-all-errors -fsS http://127.0.0.1:8000/healthz
+      - name: End-to-end and accessibility tests (Playwright starts the built web app)
+        run: pnpm e2e
+        working-directory: apps/web
+      - name: Keep the report and server logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            apps/web/e2e/.report
+            apps/web/e2e/.results
+            api.log
+            worker.log
+          retention-days: 7
+
   images:
     # Proves the production images build; publishing them arrives with deployment.
     runs-on: ubuntu-latest
