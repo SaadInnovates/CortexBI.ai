@@ -132,6 +132,51 @@ async def test_streams_text_and_assembles_tool_calls_keeping_gemini_signatures()
     assert "extra_content" not in _to_messages(response.turn)[0]["tool_calls"][0]
 
 
+async def test_parallel_calls_without_an_index_stay_separate() -> None:
+    # Gemini streams each parallel call whole and leaves out the index (the SDK accepts that leniently).
+    def unindexed(call_id: str, name: str, arguments: str) -> Any:
+        return ChatCompletionChunk.construct(
+            id="c1",
+            object="chat.completion.chunk",
+            created=0,
+            model="m",
+            usage=None,
+            choices=[
+                {
+                    "index": 0,
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "id": call_id,
+                                "type": "function",
+                                "function": {"name": name, "arguments": arguments},
+                            }
+                        ]
+                    },
+                    "finish_reason": None,
+                }
+            ],
+        )
+
+    stub = _Stub(
+        [
+            unindexed("call_a", "ask_data_analyst", '{"task": "revenue by region"}'),
+            unindexed("call_b", "ask_chart_designer", '{"task": "chart it"}'),
+            _chunk({}, finish="tool_calls"),
+        ]
+    )
+    response = await _provider(stub, base_url=GEMINI).complete(
+        system="s", turns=[Turn(role="user", text="q")], tools=[TOOL]
+    )
+    assert response.tool_calls == (
+        ToolCall("call_a", "ask_data_analyst", {"task": "revenue by region"}),
+        ToolCall("call_b", "ask_chart_designer", {"task": "chart it"}),
+    )
+    replay = _to_messages(response.turn, extras=True)[0]["tool_calls"]
+    arguments = [c["function"]["arguments"] for c in replay]
+    assert arguments == ['{"task": "revenue by region"}', '{"task": "chart it"}']
+
+
 async def test_gemini_gets_a_placeholder_signature_on_calls_another_provider_made() -> None:
     groq_turn = Turn(
         role="assistant",

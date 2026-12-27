@@ -6,6 +6,7 @@ free; the Claude adapter itself is covered by core unit tests.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 from collections.abc import Callable
@@ -14,6 +15,7 @@ from typing import Any
 import httpx
 import pytest
 
+from cortexbi_api.routers import chat as chat_router
 from cortexbi_api.services import InlineQueue, make_llm, make_llm_roles
 from cortexbi_api.settings import Settings
 from cortexbi_core.agents.fake import Request, ScriptedProvider
@@ -220,6 +222,37 @@ async def test_chat_streams_sql_results_and_remembers_history(
     assert [m["role"] for m in detail["messages"]] == ["user", "assistant", "user", "assistant"]
     assert detail["messages"][1]["artifacts"]["queries"][0]["sql"].upper().startswith("SELECT")
     assert detail["messages"][1]["usage"]["calls"] == 2
+
+
+async def test_a_slow_answer_keeps_the_stream_alive(
+    client: httpx.AsyncClient,
+    queue: InlineQueue,
+    llm: ScriptedProvider,
+    register: Any,
+    first_workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await register(client, "slow@example.com")
+    ws = await first_workspace(client)
+    dataset_id = await _ready_dataset(client, queue, ws)
+    conversation = await client.post(
+        f"/api/v1/workspaces/{ws}/conversations", json={"dataset_id": dataset_id}
+    )
+    url = f"/api/v1/workspaces/{ws}/conversations/{conversation.json()['id']}"
+    monkeypatch.setattr(chat_router, "HEARTBEAT_SECONDS", 0.05)
+    answer = llm.complete
+
+    async def slow(**kwargs: Any) -> Any:
+        await asyncio.sleep(0.3)  # longer than the heartbeat: the stream would otherwise go quiet
+        return await answer(**kwargs)
+
+    monkeypatch.setattr(llm, "complete", slow)
+    llm.script = ["West sells most."]
+    response = await client.post(f"{url}/messages", json={"question": "Which region sells most?"})
+    assert ": keep-alive" in response.text
+    kinds = [k for k, _ in _events(response.text)]
+    assert "text" in kinds
+    assert kinds[-1] == "done"
 
 
 async def test_chat_rejects_hostile_sql_and_needs_llm(

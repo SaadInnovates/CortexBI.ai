@@ -36,6 +36,9 @@ from ..services import Services
 from .datasets import _get_dataset, latest_version
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/conversations", tags=["chat"])
+# A quiet stream (a slow model, a fallback provider retrying) gets a comment line this often, so
+# proxies with an idle timeout (Next.js rewrites: 30 s) don't cut the answer off.
+HEARTBEAT_SECONDS = 15.0
 
 
 async def _get_conversation(ctx: WorkspaceContext, conversation_id: uuid.UUID) -> Conversation:
@@ -247,7 +250,14 @@ async def _answer_stream(
 
     task = asyncio.create_task(run())
     try:
-        while (item := await queue.get()) is not None:
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=HEARTBEAT_SECONDS)
+            except TimeoutError:
+                yield ": keep-alive\n\n"  # comment line; the client's parser skips it
+                continue
+            if item is None:
+                break
             yield _sse(*item)
         outcome = await task
     except asyncio.CancelledError:

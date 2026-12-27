@@ -178,7 +178,8 @@ class OpenAICompatProvider:
             **params, stream=True, stream_options={"include_usage": True}
         )
         text: list[str] = []
-        calls: dict[int, dict[str, Any]] = {}
+        calls: list[dict[str, Any]] = []
+        by_index: dict[int, dict[str, Any]] = {}
         finish: str | None = None
         usage: Any = None
         model = self.model
@@ -193,7 +194,7 @@ class OpenAICompatProvider:
                     if on_text is not None:
                         await on_text(delta.content)
                 for fragment in delta.tool_calls or ():
-                    call = calls.setdefault(fragment.index, {"id": "", "name": "", "arguments": ""})
+                    call = _call_for(fragment, calls, by_index)
                     if fragment.id:
                         call["id"] = fragment.id
                     if extra := (fragment.model_extra or {}).get("extra_content"):
@@ -206,8 +207,7 @@ class OpenAICompatProvider:
 
         stop = _STOP.get(str(finish), "other")
         tool_calls = tuple(
-            ToolCall(id=c["id"], name=c["name"], input=_parse_arguments(c["arguments"]))
-            for _, c in sorted(calls.items())
+            ToolCall(id=c["id"], name=c["name"], input=_parse_arguments(c["arguments"])) for c in calls
         )
         if stop == "max_tokens" and tool_calls:
             raise LLMError("Tool input was truncated (max_tokens); not executing it")
@@ -221,7 +221,7 @@ class OpenAICompatProvider:
                     "function": {"name": c["name"], "arguments": c["arguments"]},
                     **({"extra_content": c["extra_content"]} if "extra_content" in c else {}),
                 }
-                for _, c in sorted(calls.items())
+                for c in calls
             ]
         return LLMResponse(
             turn=Turn(role="assistant", text=content, tool_calls=tool_calls, provider_state=_state(message)),
@@ -229,6 +229,26 @@ class OpenAICompatProvider:
             usage=_usage(model, usage),
             model=model,
         )
+
+
+def _call_for(
+    fragment: Any, calls: list[dict[str, Any]], by_index: dict[int, dict[str, Any]]
+) -> dict[str, Any]:
+    """The call a streamed fragment belongs to, in the order the calls arrived.
+
+    OpenAI-style streams number each call; Gemini sends whole calls with no index, so there a
+    fragment that names a call (id or function name) starts a new one.
+    """
+    if fragment.index is not None and fragment.index in by_index:
+        return by_index[fragment.index]
+    names_call = bool(fragment.id or (fragment.function is not None and fragment.function.name))
+    if fragment.index is None and calls and not names_call:
+        return calls[-1]
+    call: dict[str, Any] = {"id": "", "name": "", "arguments": ""}
+    calls.append(call)
+    if fragment.index is not None:
+        by_index[fragment.index] = call
+    return call
 
 
 def _signed(message: dict[str, Any]) -> dict[str, Any]:
