@@ -41,6 +41,10 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
 def client_ip(request: Request) -> str | None:
+    services = getattr(request.app.state, "services", None)
+    header = services.settings.client_ip_header if services is not None else None
+    if header and (forwarded := request.headers.get(header)):
+        return forwarded.split(",")[0].strip() or None  # the first entry is the visitor
     return request.client.host if request.client else None
 
 

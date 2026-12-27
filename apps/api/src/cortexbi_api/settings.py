@@ -6,8 +6,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .db import async_url
 
 _REPO_ENV = Path(__file__).resolve().parents[4] / ".env"
 
@@ -21,17 +23,33 @@ class Settings(BaseSettings):
     env: Literal["development", "test", "production"] = Field("development", alias="CORTEXBI_ENV")
 
     # The API connects as a non-superuser so Postgres row-level security applies.
-    database_url: str = "postgresql+asyncpg://cortexbi_app:cortexbi_app@localhost:5433/cortexbi"
+    # Plain postgres:// URLs (as Neon and other hosts give them) are accepted too; see db.async_url.
+    # CORTEXBI_DATABASE_URL wins over DATABASE_URL, which hosting integrations (Neon on Vercel)
+    # set to their owner account: the app must use its own role (docs/deploy/vercel.md).
+    database_url: str = Field(
+        "postgresql+asyncpg://cortexbi_app:cortexbi_app@localhost:5433/cortexbi",
+        validation_alias=AliasChoices("cortexbi_database_url", "database_url"),
+    )
     migration_database_url: str = "postgresql+asyncpg://cortexbi:cortexbi@localhost:5433/cortexbi"
     db_app_role: str = "cortexbi_app"
+    # Connections each process keeps open. On serverless hosts (many small instances) keep it small.
+    db_pool_size: int = 10
     redis_url: str = "redis://localhost:6379/0"
+
+    # Background jobs: "arq" (a worker process reading Redis; local and Docker) or "vercel"
+    # (Vercel Queues, which runs each job in a function; see docs/deploy/vercel.md).
+    job_queue: Literal["arq", "vercel"] = "arq"
+    # Vercel Schedules call /api/v1/internal/schedules/* with "Authorization: Bearer <CRON_SECRET>".
+    # Unset: those routes answer 404.
+    cron_secret: SecretStr | None = None
 
     s3_endpoint_url: str | None = "http://localhost:8333"
     s3_access_key_id: str = "cortexbi"
     s3_secret_access_key: SecretStr = SecretStr("cortexbi-dev-secret")
     s3_bucket: str = "cortexbi-datasets"
     s3_region: str = "us-east-1"
-    storage_backend: Literal["s3", "local"] = "s3"
+    # "vercel_blob": a private Vercel Blob store (BLOB_STORE_ID / BLOB_READ_WRITE_TOKEN from Vercel).
+    storage_backend: Literal["s3", "local", "vercel_blob"] = "s3"
     local_storage_path: str = ".storage"
 
     jwt_secret: SecretStr = SecretStr(_DEV_SECRET)
@@ -87,6 +105,10 @@ class Settings(BaseSettings):
     connector_max_rows: int = 1_000_000
     connector_max_bytes: int = 100 * 1024 * 1024
     auth_rate_limit_per_minute: int = 10
+    # Header holding the visitor's IP when a proxy in front of the API sets it and drops any copy
+    # the visitor sent (Vercel: x-forwarded-for). Unset: the TCP peer, which is the proxy itself
+    # behind one. Never set it where clients reach the API directly: they could fake their IP.
+    client_ip_header: str | None = None
     # Requests per minute for each API key.
     api_key_rate_limit_per_minute: int = 120
 
@@ -133,6 +155,11 @@ class Settings(BaseSettings):
     langsmith_endpoint: str | None = None  # EU accounts: https://eu.api.smith.langchain.com
     langsmith_log_content: bool = False
 
+    @field_validator("database_url", "migration_database_url")
+    @classmethod
+    def _async_driver(cls, url: str) -> str:
+        return async_url(url)
+
     @model_validator(mode="after")
     def _production_requires_real_secrets(self) -> Settings:
         if self.env == "production":
@@ -147,6 +174,8 @@ class Settings(BaseSettings):
                 raise ValueError("SECRETS_ENCRYPTION_KEY must be set in production")
             if not self.cookie_secure:
                 raise ValueError("COOKIE_SECURE must be true in production")
+            if self.cron_secret is not None and len(self.cron_secret.get_secret_value()) < 16:
+                raise ValueError("CRON_SECRET must be at least 16 random characters")
         return self
 
 

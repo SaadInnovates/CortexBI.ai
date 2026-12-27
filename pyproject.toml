@@ -61,7 +61,7 @@ ignore = ["PLR0913", "PLR2004"]
 "apps/api/src/cortexbi_api/errors.py" = ["N818"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]

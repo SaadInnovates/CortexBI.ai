@@ -54,3 +54,7 @@ apps/web/public/media/*
 apps/web/e2e/.auth/
 apps/web/e2e/.results/
 apps/web/e2e/.report/
+
+# Vercel build output (apps/api/vercel_build.py) and CLI state
+apps/api/_vendor/
+.vercel/

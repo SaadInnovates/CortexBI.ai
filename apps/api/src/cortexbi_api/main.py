@@ -27,6 +27,7 @@ from .routers import (
     dashboards,
     datasets,
     demo,
+    internal,
     invitations,
     notifications,
     runs,
@@ -76,13 +77,25 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         has_bearer = request.headers.get("Authorization", "").lower().startswith("bearer ")
         if request.method in UNSAFE_METHODS and uses_cookie and not has_bearer:
             origin = request.headers.get("Origin") or _origin_of(request.headers.get("Referer"))
-            if origin not in self.allowed:
+            if origin not in self.allowed and not _same_site(origin, request):
                 return problem(403, "csrf", "Cross-site request blocked", "Origin not allowed", request)
         response = await call_next(request)
         response.headers.update(SECURITY_HEADERS)
         if self.hsts:
             response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
         return response
+
+
+def _same_site(origin: str | None, request: Request) -> bool:
+    """The page that sent the request is on the host it was sent to (same-origin).
+
+    Covers deployments whose address isn't known in advance, such as each Vercel preview. A
+    cross-site page can't pass: the browser sets Origin to that page and Host to this server.
+    """
+    if not origin:
+        return False
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    return bool(host) and origin.split("://", 1)[-1] == host
 
 
 def _origin_of(referer: str | None) -> str | None:
@@ -152,6 +165,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         invitations.public,
         api_keys.router,
         demo.router,
+        internal.router,
     ):
         api.include_router(router)
     app.include_router(api)

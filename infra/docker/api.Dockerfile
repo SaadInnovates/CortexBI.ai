@@ -5,7 +5,7 @@
 # Worker:     arq cortexbi_api.jobs.WorkerSettings
 # Migrations: alembic upgrade head   (run once per release, before starting the new API)
 
-FROM python:3.11-slim AS build
+FROM python:3.12-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/app/.venv
 WORKDIR /src
@@ -22,7 +22,7 @@ COPY apps/api apps/api
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --package cortexbi-api --no-editable
 
-FROM python:3.11-slim
+FROM python:3.12-slim
 RUN useradd --create-home --uid 10001 cortexbi
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv

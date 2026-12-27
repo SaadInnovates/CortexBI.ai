@@ -1,9 +1,11 @@
-"""Object storage behind a small protocol: S3-compatible in dev/prod, local FS in unit tests."""
+"""Object storage behind a small protocol: S3-compatible in dev, Vercel Blob or S3 in production,
+local FS in unit tests."""
 
 from __future__ import annotations
 
 import shutil
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -101,7 +103,59 @@ class S3Storage:
         await anyio.to_thread.run_sync(_delete)
 
 
+CHUNK = 1024 * 1024
+DELETE_BATCH = 100
+
+
+class VercelBlobStorage:
+    """A private Vercel Blob store. Files stream in and out, so large ones never sit in memory.
+
+    Credentials come from the environment Vercel sets when the store is connected to the project
+    (BLOB_STORE_ID with the function's OIDC token, or BLOB_READ_WRITE_TOKEN).
+    """
+
+    def __init__(self, blob: Any = None) -> None:
+        if blob is None:
+            from vercel import blob as vercel_blob  # noqa: PLC0415 - only when this backend is chosen
+
+            blob = vercel_blob
+        self._blob = blob
+
+    async def ensure_ready(self) -> None:
+        return None  # the store exists once it is connected to the project
+
+    async def upload_file(self, source: Path, key: str) -> None:
+        async def chunks() -> AsyncIterator[bytes]:
+            async with await anyio.open_file(source, "rb") as file:
+                while chunk := await file.read(CHUNK):
+                    yield chunk
+
+        await self._blob.put_blob(
+            _safe_key(key),
+            chunks(),
+            access="private",
+            content_length=source.stat().st_size,
+            content_type="application/octet-stream",
+            allow_overwrite=True,
+        )
+
+    async def download_file(self, key: str, destination: Path) -> None:
+        async with (
+            self._blob.stream_blob(_safe_key(key), access="private") as download,
+            await anyio.open_file(destination, "wb") as file,
+        ):
+            async for chunk in download:
+                await file.write(chunk)
+
+    async def delete_prefix(self, prefix: str) -> None:
+        names = [item.pathname async for item in self._blob.query_blobs(prefix=_safe_key(prefix))]
+        for start in range(0, len(names), DELETE_BATCH):
+            await self._blob.delete_blob(names[start : start + DELETE_BATCH])
+
+
 def make_storage(settings: Settings) -> Storage:
     if settings.storage_backend == "local":
         return LocalStorage(Path(settings.local_storage_path))
+    if settings.storage_backend == "vercel_blob":
+        return VercelBlobStorage()
     return S3Storage(settings)

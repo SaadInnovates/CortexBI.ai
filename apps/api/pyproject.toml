@@ -35,6 +35,8 @@ dependencies = [
     "opentelemetry-instrumentation-fastapi>=0.50b0",
     "opentelemetry-instrumentation-sqlalchemy>=0.50b0",
     "opentelemetry-instrumentation-httpx>=0.50b0",
+    "vercel-queue>=0.11.6",
+    "vercel-blob>=0.6.6",
 ]
 
 [tool.uv.sources]
@@ -42,3 +44,14 @@ cortexbi-core = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cortexbi_api"]
+
+# Vercel (docs/deploy/vercel.md): the API service, its build step and the background-job subscriber.
+[tool.vercel]
+entrypoint = "vercel_app:app"
+
+[tool.vercel.scripts]
+build = "python vercel_build.py"
+
+[[tool.vercel.subscribers]]
+entrypoint = "vercel_worker"
+topics = ["cortexbi-jobs"]

@@ -108,7 +108,9 @@ A separate workflow (`.github/workflows/evals.yml`) runs the golden questions ag
 
 ## Deployment
 
-The images are in `infra/docker`:
+**Vercel (free plan):** the web app, the API, background jobs (Vercel Queues), timed jobs (Vercel Schedules), Neon Postgres, Upstash Redis and private Vercel Blob storage, all in one project. Step-by-step guide: [docs/deploy/vercel.md](docs/deploy/vercel.md).
+
+**Docker, anywhere else:** the images are in `infra/docker`:
 
 - `api.Dockerfile` builds one image for the API (`uvicorn`, the default command), the worker (`arq cortexbi_api.jobs.WorkerSettings`) and migrations (`alembic upgrade head`, run once per release before the new API starts).
 - `web.Dockerfile` builds the Next.js standalone server. The API address is fixed at build time (`--build-arg CORTEXBI_API_URL=...`), because the web server proxies `/api/v1` to it.

@@ -80,6 +80,14 @@ class ArqQueue:
             self._pool = None
 
 
+def make_queue(settings: Settings) -> JobQueue:
+    if settings.job_queue == "vercel":
+        from .vercel_jobs import VercelQueue  # noqa: PLC0415 - imports the Vercel SDK
+
+        return VercelQueue()
+    return ArqQueue(settings)
+
+
 @dataclass
 class InlineQueue:
     """Test double: records jobs; ``drain`` runs them in-process, in order."""
@@ -172,7 +180,7 @@ def make_llm(settings: Settings) -> LLMProvider | None:
 async def build_services(
     settings: Settings, *, queue: JobQueue | None = None, llm: LLMProvider | None = None
 ) -> Services:
-    engine = make_engine(settings.database_url)
+    engine = make_engine(settings.database_url, pool_size=settings.db_pool_size)
     storage = make_storage(settings)
     await storage.ensure_ready()
     return Services(
@@ -181,7 +189,7 @@ async def build_services(
         sessions=make_sessionmaker(engine),
         redis=Redis.from_url(settings.redis_url, decode_responses=True),
         storage=storage,
-        queue=queue or ArqQueue(settings),
+        queue=queue or make_queue(settings),
         llm=llm if llm is not None else make_llm(settings),
         # An injected provider (tests) serves every role.
         llm_roles=make_llm_roles(settings) if llm is None else {},

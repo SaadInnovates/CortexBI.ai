@@ -12,10 +12,10 @@ Tenant isolation is enforced twice:
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
 
-from sqlalchemy import Connection, DateTime, MetaData, event, func, text
+from sqlalchemy import Connection, DateTime, MetaData, event, func, make_url, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, SessionTransaction, mapped_column
@@ -50,8 +50,51 @@ class TimestampMixin:
     )
 
 
-def make_engine(url: str) -> AsyncEngine:
-    return create_async_engine(url, pool_pre_ping=True, pool_size=10, max_overflow=10)
+_LIBPQ_DRIVERS = frozenset({"postgres", "postgresql", "postgresql+psycopg", "postgresql+psycopg2"})
+
+
+def async_url(url: str) -> str:
+    """A Postgres URL in the form SQLAlchemy's asyncpg driver takes.
+
+    Hosts such as Neon give libpq URLs (``postgres://...?sslmode=require&channel_binding=require``):
+    the scheme becomes ``postgresql+asyncpg``, ``sslmode`` becomes asyncpg's ``ssl``, and
+    ``channel_binding`` (which asyncpg doesn't accept) is dropped. Other URLs pass through.
+    """
+    parsed = make_url(url)
+    if parsed.drivername in _LIBPQ_DRIVERS:
+        parsed = parsed.set(drivername="postgresql+asyncpg")
+    if parsed.drivername != "postgresql+asyncpg":
+        return url
+    query = dict(parsed.query)
+    sslmode = query.pop("sslmode", None)
+    query.pop("channel_binding", None)
+    if sslmode is not None and "ssl" not in query:
+        query["ssl"] = sslmode
+    return parsed.set(query=query).render_as_string(hide_password=False)
+
+
+def _behind_pgbouncer(host: str | None, query: Mapping[str, object]) -> bool:
+    # Neon's pooled endpoints are named "<endpoint>-pooler.<region>..."; pgbouncer=true marks others.
+    return bool(host and "-pooler." in host) or str(query.get("pgbouncer", "")).lower() == "true"
+
+
+def make_engine(url: str, *, pool_size: int = 10) -> AsyncEngine:
+    parsed = make_url(url)
+    query = dict(parsed.query)
+    connect_args: dict[str, object] = {}
+    if _behind_pgbouncer(parsed.host, query):
+        # PgBouncer in transaction mode can hand each statement a different server connection,
+        # so asyncpg must not reuse named prepared statements (SQLAlchemy's documented setup).
+        query.pop("pgbouncer", None)
+        query["prepared_statement_cache_size"] = "0"
+        parsed = parsed.set(query=query)
+        connect_args = {
+            "statement_cache_size": 0,
+            "prepared_statement_name_func": lambda: f"__asyncpg_{uuid.uuid4()}__",
+        }
+    return create_async_engine(
+        parsed, pool_pre_ping=True, pool_size=pool_size, max_overflow=pool_size, connect_args=connect_args
+    )
 
 
 def make_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
