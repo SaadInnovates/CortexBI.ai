@@ -124,6 +124,14 @@ class Settings(BaseSettings):
     otel_service_name: str = "cortexbi-api"
     # Prometheus metrics at /metrics, readable with "Authorization: Bearer <METRICS_TOKEN>".
     metrics_token: SecretStr | None = None
+    # LangSmith traces of the AI agents: each answer, summary or column-role suggestion with its
+    # model calls and tool calls. Off until a key is set. Only names, timings, tokens, cost and
+    # errors are sent; LANGSMITH_LOG_CONTENT=true also sends prompts, questions, SQL and results,
+    # which are customer data, so leave it off in production.
+    langsmith_api_key: SecretStr | None = None
+    langsmith_project: str = "cortexbi"
+    langsmith_endpoint: str | None = None  # EU accounts: https://eu.api.smith.langchain.com
+    langsmith_log_content: bool = False
 
     @model_validator(mode="after")
     def _production_requires_real_secrets(self) -> Settings:

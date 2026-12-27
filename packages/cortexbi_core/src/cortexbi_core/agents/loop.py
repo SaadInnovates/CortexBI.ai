@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from .llm import Effort, LLMError, LLMProvider, TextCallback, ToolCall, ToolResult, ToolSpec, Turn, Usage
+from .tracing import traced_tool
 
 ToolFn = Callable[[ToolCall], Awaitable[ToolResult]]
 
@@ -59,9 +60,11 @@ async def run_tool_loop(
         if not response.tool_calls:
             return LoopOutcome(response.text, tuple(turns[start:]), usage)
         if parallel_tools:
-            results = list(await asyncio.gather(*(run_tool(call) for call in response.tool_calls)))
+            results = list(
+                await asyncio.gather(*(traced_tool(run_tool, call) for call in response.tool_calls))
+            )
         else:
-            results = [await run_tool(call) for call in response.tool_calls]
+            results = [await traced_tool(run_tool, call) for call in response.tool_calls]
         # All results of one assistant turn go back in a single user turn.
         turns.append(Turn(role="user", tool_results=tuple(results)))
     return LoopOutcome("", tuple(turns[start:]), usage, stopped_early=True)

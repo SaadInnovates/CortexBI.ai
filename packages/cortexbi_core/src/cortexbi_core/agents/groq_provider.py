@@ -15,6 +15,10 @@ Constraints this adapter works within (per Groq's docs):
 * Free plans have small per-model, per-minute token limits. A 429 that comes
   with a short ``retry-after`` is waited out and retried (before any text has
   streamed, so nothing is shown twice); longer waits fail fast.
+* Several keys can be given, comma-separated (``GROQ_API_KEY=gsk_a,gsk_b``). When one
+  hits a rate limit, or is rejected, the request moves to the next key at once, and
+  later requests keep using the key that worked. Groq counts limits per organisation,
+  so this only adds capacity when the keys belong to different organisations.
 * Groq checks a request against the per-minute limit as prompt tokens *plus the
   reply space requested* (``max_completion_tokens``). On a small plan a large
   reservation is refused outright (413) however short the real reply would be,
@@ -29,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
@@ -64,6 +69,12 @@ TOO_LARGE = (
 log = logging.getLogger(__name__)
 
 
+def split_keys(value: str | None) -> list[str]:
+    """``"gsk_a, gsk_b,"`` -> ``["gsk_a", "gsk_b"]``; empty entries and duplicates are dropped."""
+    keys = [part.strip() for part in (value or "").split(",")]
+    return list(dict.fromkeys(key for key in keys if key))
+
+
 class GroqProvider:
     name = "groq"
 
@@ -75,20 +86,43 @@ class GroqProvider:
         api_key: str | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         tokens_per_minute: int | None = None,
+        make_client: Callable[[str | None], groq.AsyncGroq] | None = None,
     ) -> None:
         self.model = model
-        self._client = client
-        self._api_key = api_key  # None: the SDK falls back to the GROQ_API_KEY environment variable
+        # One key or several, comma-separated. None: the GROQ_API_KEY environment variable.
+        # An injected client (tests) is the only one used.
+        env_key = os.environ.get("GROQ_API_KEY") if client is None else None
+        self._keys = split_keys(api_key if api_key is not None else env_key)
+        self._key = 0  # index of the key in use; stays on the last one that worked
+        self._clients: dict[int, groq.AsyncGroq] = {0: client} if client is not None else {}
+        self._make_client = make_client or (lambda key: groq.AsyncGroq(api_key=key))
         self._sleep = sleep
         self._tokens_per_minute = tokens_per_minute  # the plan's per-model limit; None: no cap
 
+    @property
+    def key_count(self) -> int:
+        return max(len(self._keys), 1)
+
     def _get_client(self) -> groq.AsyncGroq:
-        if self._client is None:
+        if self._key not in self._clients:
+            key = self._keys[self._key] if self._keys else None
             try:
-                self._client = groq.AsyncGroq(api_key=self._api_key)
+                self._clients[self._key] = self._make_client(key)
             except groq.GroqError as error:
                 raise LLMError("Groq credentials are missing (set GROQ_API_KEY)") from error
-        return self._client
+        return self._clients[self._key]
+
+    def _next_key(self, reason: str) -> None:
+        # Keys are logged by position only, never by value.
+        previous, self._key = self._key, (self._key + 1) % self.key_count
+        log.warning(
+            "Groq key %d of %d %s on %s; switching to key %d",
+            previous + 1,
+            self.key_count,
+            reason,
+            self.model,
+            self._key + 1,
+        )
 
     async def complete(
         self,
@@ -118,7 +152,9 @@ class GroqProvider:
             params["tool_choice"] = "auto"
         if self._tokens_per_minute:
             params["max_completion_tokens"] = self._reply_budget(params, self._tokens_per_minute)
-        for attempt in range(RATE_LIMIT_RETRIES + 1):
+        switches = 0  # moves to another key for this request; each key is tried once
+        attempt = 0
+        while True:
             streamed = False
 
             async def tracked(delta: str) -> None:
@@ -129,7 +165,17 @@ class GroqProvider:
 
             try:
                 return await self._send(params, output_schema, tracked if on_text else None)
+            except groq.AuthenticationError as error:
+                if switches + 1 < self.key_count:
+                    switches += 1
+                    self._next_key("was rejected")
+                    continue
+                raise LLMError("Groq credentials are missing or invalid") from error
             except groq.RateLimitError as error:
+                if not streamed and switches + 1 < self.key_count:
+                    switches += 1
+                    self._next_key("hit a rate limit")
+                    continue
                 wait = _retry_after(error, attempt)
                 if streamed or attempt == RATE_LIMIT_RETRIES or wait > MAX_RATE_LIMIT_WAIT:
                     # Logged (provider text stays server-side): tells a per-minute limit from a daily one.
@@ -143,7 +189,7 @@ class GroqProvider:
                     raise LLMError("Groq rate limit reached; try again shortly") from error
                 log.warning("Groq rate limit on %s; retrying in %.1fs", self.model, wait)
                 await self._sleep(wait)
-        raise AssertionError("unreachable: the last attempt returns or raises")
+                attempt += 1
 
     def _reply_budget(self, params: dict[str, Any], tokens_per_minute: int) -> int:
         """Largest reply reservation that, with the prompt, fits the per-minute limit."""
@@ -162,10 +208,8 @@ class GroqProvider:
             if output_schema is not None:
                 return await self._structured(params, output_schema)
             return await self._stream(params, on_text)
-        except groq.RateLimitError:
-            raise
-        except groq.AuthenticationError as error:
-            raise LLMError("Groq credentials are missing or invalid") from error
+        except (groq.RateLimitError, groq.AuthenticationError):
+            raise  # handled by the caller, which can move to another key
         except groq.APIStatusError as error:
             # The provider's own text can name the account (organisation IDs, plan details): log it,
             # and give callers, which may show the message to end users, only the status and code.

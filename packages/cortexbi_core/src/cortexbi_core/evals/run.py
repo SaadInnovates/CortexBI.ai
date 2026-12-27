@@ -7,6 +7,11 @@
 Reports accuracy by kind, latency (p50/p95), tokens and cost, the narrative
 grounding pass rate, and every failure with the agent's answer and SQL. A
 JSON report is written to ``evals/results/``.
+
+``--min-accuracy 0.9`` and ``--require-grounded`` make the run exit with status 1 when the
+agents fall short, for scheduled CI runs. With ``LANGSMITH_API_KEY`` set, every question is
+traced to LangSmith (project ``LANGSMITH_PROJECT``, default ``cortexbi-evals``) with the full
+prompts and answers; the eval data is synthetic.
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ import argparse
 import asyncio
 import json
 import math
+import os
 import re
 import statistics
 import time
@@ -24,12 +30,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from langsmith import tracing_context
+
 from ..agents.chat import Answerer, ChatAgent
 from ..agents.fake import Request, ScriptedProvider
 from ..agents.llm import LLMProvider, ToolCall, Usage
 from ..agents.narrative import write_narrative
 from ..agents.sql import Sandbox
 from ..agents.team import TeamAgent
+from ..agents.tracing import configure_langsmith, flush_langsmith
 from ..analytics import analyze
 from ..analytics.profiling import prepare
 from ..analytics.semantics import infer_semantic_model
@@ -177,7 +186,9 @@ async def run_evals(
     elif provider_name == "groq":
         from ..agents.groq_provider import DEFAULT_MODEL, GroqProvider  # noqa: PLC0415 - real runs only
 
-        provider = GroqProvider(model or DEFAULT_MODEL)
+        # The plan's per-model limit, as in the app (free plan: 8000); unset or 0: no cap.
+        tpm = int(os.environ.get("GROQ_TOKENS_PER_MINUTE") or 0)
+        provider = GroqProvider(model or DEFAULT_MODEL, tokens_per_minute=tpm or None)
     else:
         from ..agents.claude import DEFAULT_MODEL as CLAUDE_MODEL  # noqa: PLC0415
         from ..agents.claude import ClaudeProvider  # noqa: PLC0415
@@ -196,7 +207,8 @@ async def run_evals(
             provider, sandbox, semantic_model=infer_semantic_model(frame, profile), row_count=len(frame)
         )
         started = time.perf_counter()
-        outcome = await agent.answer([], golden.question, ignore)
+        with tracing_context(metadata={"golden": golden.id, "dataset": golden.dataset, "kind": golden.kind}):
+            outcome = await agent.answer([], golden.question, ignore)
         seconds = time.perf_counter() - started
         passed, note = score(golden, expected[golden.id], outcome.answer)
         report.cases.append(
@@ -217,7 +229,8 @@ async def run_evals(
     if narratives and provider_name != "oracle":
         for name, (_sandbox, (frame, _profile)) in data.items():
             result = await asyncio.to_thread(analyze, frame)
-            written = await write_narrative(provider, result)
+            with tracing_context(metadata={"dataset": name}):
+                written = await write_narrative(provider, result)
             report.narratives.append(
                 {
                     "dataset": name,
@@ -232,7 +245,18 @@ async def run_evals(
     return report
 
 
-def main(argv: Sequence[str] | None = None) -> None:
+def shortfalls(summary: dict[str, Any], *, min_accuracy: float | None, require_grounded: bool) -> list[str]:
+    """Why a run falls short of the bar, if it does."""
+    problems = []
+    if min_accuracy is not None and summary["accuracy"] < min_accuracy:
+        problems.append(f"accuracy {summary['accuracy']:.1%} is below {min_accuracy:.0%}")
+    grounded, written = (int(n) for n in summary["narrative_grounded"].split("/"))
+    if require_grounded and grounded < written:
+        problems.append(f"only {grounded} of {written} summaries passed the grounding check")
+    return problems
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -243,21 +267,37 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--no-narratives", action="store_true")
     parser.add_argument("--mode", choices=["single", "team"], default="single", help="chat agent to evaluate")
     parser.add_argument("--out", type=Path, default=Path("evals/results"))
+    parser.add_argument("--min-accuracy", type=float, default=None, help="exit 1 below this, e.g. 0.9")
+    parser.add_argument("--require-grounded", action="store_true", help="exit 1 if a summary fails grounding")
     args = parser.parse_args(argv)
 
-    report = asyncio.run(
-        run_evals(
-            args.provider,
-            model=args.model,
-            only=args.only,
-            limit=args.limit,
-            narratives=not args.no_narratives,
-            mode=args.mode,
-        )
+    configure_langsmith(
+        api_key=os.environ.get("LANGSMITH_API_KEY"),
+        project=os.environ.get("LANGSMITH_PROJECT", "cortexbi-evals"),
+        endpoint=os.environ.get("LANGSMITH_ENDPOINT"),
+        log_content=True,  # synthetic data only
     )
+    try:
+        with tracing_context(tags=["eval", args.provider, args.mode]):
+            report = asyncio.run(
+                run_evals(
+                    args.provider,
+                    model=args.model,
+                    only=args.only,
+                    limit=args.limit,
+                    narratives=not args.no_narratives,
+                    mode=args.mode,
+                )
+            )
+    finally:
+        flush_langsmith()
     summary = report.summary()
     print(json.dumps(summary, indent=2))
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"{report.provider}-{report.mode}-{report.started_at.replace(':', '')}.json"
     path.write_text(json.dumps({"summary": summary, **asdict(report)}, indent=2, default=str))
     print(f"report: {path}")
+    problems = shortfalls(summary, min_accuracy=args.min_accuracy, require_grounded=args.require_grounded)
+    for problem in problems:
+        print(f"FAILED: {problem}")
+    return 1 if problems else 0

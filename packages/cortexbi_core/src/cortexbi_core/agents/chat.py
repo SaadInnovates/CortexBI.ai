@@ -20,6 +20,7 @@ from .loop import run_tool_loop
 from .sql import Sandbox
 from .toolkit import SPECS, Artifacts, EventSink, Toolkit, ToolRunner, schema_prompt, specs
 from .trace import Trace
+from .tracing import agent_run
 
 MAX_STEPS = 8
 TOOLS = specs(SPECS)
@@ -70,6 +71,7 @@ class ChatAgent:
     semantic_model: SemanticModel | None = None
     row_count: int | None = None
 
+    @agent_run("chat")
     async def answer(self, history: Sequence[Turn], question: str, emit: EventSink) -> ChatOutcome:
         toolkit = Toolkit(self.sandbox, self.facts, self.semantic_model, self.row_count)
         runner = ToolRunner(toolkit, frozenset(SPECS), emit)

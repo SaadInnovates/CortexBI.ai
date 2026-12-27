@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..analytics.models import AnalysisResult, Fact
 from .llm import Effort, LLMError, LLMProvider, Turn, Usage
+from .tracing import agent_run
 
 PLACEHOLDER = re.compile(r"\{fact:([A-Za-z0-9_.\-]+)\}")
 NUMBER = re.compile(r"(?<![\w.])[-+]?\$?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(%|[KMB]\b|k\b|bn\b)?")
@@ -445,6 +446,7 @@ class NarrativeOutcome:
     attempts: int
 
 
+@agent_run("analysis summary")
 async def write_narrative(
     provider: LLMProvider,
     result: AnalysisResult,

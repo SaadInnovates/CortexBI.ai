@@ -114,6 +114,27 @@ def init_tracing(
     return True
 
 
+# ----------------------------------------------------------------------------- LangSmith
+
+
+def init_langsmith(settings: Settings) -> bool:
+    """Trace the AI agents to LangSmith when a key is set; otherwise make sure tracing is off.
+
+    Unlike the rest of this module, traces can carry AI prompts and query results, but only when
+    LANGSMITH_LOG_CONTENT is on. By default they hold names, timings, tokens, cost and errors.
+    """
+    from cortexbi_core.agents.tracing import configure_langsmith  # noqa: PLC0415
+
+    key = settings.langsmith_api_key.get_secret_value() if settings.langsmith_api_key else ""
+    client = configure_langsmith(
+        api_key=key or None,
+        project=settings.langsmith_project,
+        endpoint=settings.langsmith_endpoint,
+        log_content=settings.langsmith_log_content,
+    )
+    return client is not None
+
+
 # ----------------------------------------------------------------------------- Prometheus
 
 

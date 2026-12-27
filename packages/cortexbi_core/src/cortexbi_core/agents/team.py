@@ -39,6 +39,7 @@ from .loop import run_tool_loop
 from .sql import Sandbox
 from .toolkit import Artifacts, EventSink, Toolkit, ToolRunner
 from .trace import Trace
+from .tracing import agent_run
 
 LEAD_MAX_TOKENS = 4096  # the lead writes the final answer: the longest reply in a turn
 LEAD_MAX_STEPS = 6
@@ -200,6 +201,7 @@ class TeamAgent:
         ]
         return list(dict.fromkeys(names))
 
+    @agent_run("team chat")
     async def answer(self, history: Sequence[Turn], question: str, emit: EventSink) -> ChatOutcome:
         toolkit = Toolkit(self.sandbox, self.facts, self.semantic_model, self.row_count)
         trace = Trace()

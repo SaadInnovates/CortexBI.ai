@@ -97,11 +97,14 @@ Every setting is listed, with what it does, in [`.env.example`](.env.example).
 make check                        # ruff, mypy (strict), and the Python test suites (API tests need `make up`)
 make evals                        # the eval harness offline, for free
 make evals-live                   # golden questions against Groq (uses API credits)
+make evals-live ARGS="--min-accuracy 0.9 --require-grounded"  # exit 1 below the bar
 cd apps/web && pnpm exec eslint src && pnpm typecheck && pnpm exec vitest run && pnpm build
 cd apps/web && pnpm e2e           # Playwright + axe against the running stack (API, worker, web)
 ```
 
 The API tests run against real Postgres, Redis and storage, including the row-level security policies. The end-to-end tests sign up a fresh account each run, upload a file, run and approve an analysis, check a cited number, create a dashboard, and scan every page with axe (WCAG 2.2 AA) in light and dark mode. CI runs all of the above, end-to-end tests included, and builds both production images.
+
+A separate workflow (`.github/workflows/evals.yml`) runs the golden questions against Groq every Monday and on demand from the Actions tab. It fails below 90% accuracy or when a generated summary fails the grounding check, and attaches the full report. It needs a `GROQ_API_KEY` repository secret, which can hold several keys separated by commas; when one hits its rate limit, the run moves to the next. Each run uses Groq credits. If you are on Groq's free plan, set a `GROQ_TOKENS_PER_MINUTE` repository variable (8000) so the run stays under the limit.
 
 ## Deployment
 
@@ -119,6 +122,7 @@ Each part is off until its setting is filled in (see the Monitoring section of `
 - **Errors:** set `SENTRY_DSN` to report errors from the API and the worker to Sentry. Reports carry no user details, cookies, request bodies, query strings, SQL parameters, AI prompts or local variables, and only an allowlist of request headers.
 - **Traces:** set `OTEL_EXPORTER_OTLP_ENDPOINT` to send OpenTelemetry traces (each request, its SQL queries and outgoing HTTP calls) to any OTLP collector, such as Jaeger, Grafana Tempo or Honeycomb.
 - **Metrics:** set `METRICS_TOKEN` and scrape `/metrics` with `Authorization: Bearer <token>` for Prometheus metrics: requests and latency per route, and how many background jobs are waiting. Without the token the route returns 404.
+- **AI traces:** set `LANGSMITH_API_KEY` to trace the AI agents to LangSmith. Each chat answer, analysis summary and column-role suggestion becomes one trace, with its model calls (model, tokens, cost) and tool calls (SQL, charts, delegations) nested inside. By default only names, timings, token counts, cost and errors are sent. `LANGSMITH_LOG_CONTENT=true` adds prompts, questions, SQL and query results, which are customer data. The evals trace with full content when the key is set, because their data is synthetic; in GitHub, add `LANGSMITH_API_KEY` as a secret and optionally a `LANGSMITH_PROJECT` variable (default `cortexbi-evals`).
 - **Logs:** one JSON line per request, with a request ID that is also returned in the `X-Request-ID` header. `/healthz` reports that the process is up, and `/readyz` that it can reach Postgres and Redis.
 
 ## Load test

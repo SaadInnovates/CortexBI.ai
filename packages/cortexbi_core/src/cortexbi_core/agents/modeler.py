@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from ..analytics.models import Aggregation, ColumnProfile, DataProfile, MetricKind, SemanticModel
 from ..analytics.semantics import ColumnRole, Role, model_from_roles, role_problem, roles_from_model
 from .llm import Effort, LLMError, LLMProvider, Turn, Usage
+from .tracing import agent_run
 
 MODELER_EFFORT: Effort = "low"
 MAX_REPLY_TOKENS = 4096
@@ -202,6 +203,7 @@ def _suggestion(
     return ModelSuggestion(model_from_roles(roles), columns, source, usage, note)
 
 
+@agent_run("column roles")
 async def suggest_semantic_model(
     provider: LLMProvider | None,
     profile: DataProfile,

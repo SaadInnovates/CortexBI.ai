@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from .llm import Effort, LLMError, LLMProvider, LLMResponse, TextCallback, ToolSpec, Turn
+from .tracing import traced_model_call
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,14 +72,23 @@ class _Traced:
         start = time.monotonic()
         offset = int((start - self._trace._origin) * 1000)
         try:
-            response = await self._inner.complete(
+            # Also a LangSmith run when tracing is configured (see .tracing); otherwise a plain call.
+            response = await traced_model_call(
+                lambda: self._inner.complete(
+                    system=system,
+                    turns=turns,
+                    tools=tools,
+                    output_schema=output_schema,
+                    effort=effort,
+                    max_tokens=max_tokens,
+                    on_text=on_text,
+                ),
+                agent=self._agent,
+                provider=self.name,
+                model=self.model,
                 system=system,
                 turns=turns,
                 tools=tools,
-                output_schema=output_schema,
-                effort=effort,
-                max_tokens=max_tokens,
-                on_text=on_text,
             )
         except LLMError:
             self._trace.entries.append(

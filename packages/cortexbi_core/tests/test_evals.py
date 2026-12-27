@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from cortexbi_core.evals.golden import GOLDEN, Golden
-from cortexbi_core.evals.run import number_matches, run_evals, score
+from cortexbi_core.evals.run import number_matches, run_evals, score, shortfalls
 
 
 def test_golden_ids_unique_and_answerable_ones_have_sql() -> None:
@@ -43,3 +43,15 @@ async def test_oracle_scores_perfectly_through_the_real_tool_loop() -> None:
     summary = report.summary()
     assert summary["accuracy"] == 1.0
     assert all(case.sql for case in report.cases if case.kind != "refuse")
+
+
+def test_shortfalls_set_the_exit_status() -> None:
+    summary = {"accuracy": 0.875, "narrative_grounded": "2/3"}
+    assert shortfalls(summary, min_accuracy=None, require_grounded=False) == []
+    assert shortfalls({**summary, "accuracy": 0.9}, min_accuracy=0.9, require_grounded=False) == []
+    assert shortfalls(summary, min_accuracy=0.9, require_grounded=True) == [
+        "accuracy 87.5% is below 90%",
+        "only 2 of 3 summaries passed the grounding check",
+    ]
+    no_summaries = {**summary, "narrative_grounded": "0/0"}
+    assert shortfalls(no_summaries, min_accuracy=None, require_grounded=True) == []

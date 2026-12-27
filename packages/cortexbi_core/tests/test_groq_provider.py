@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 import groq
 import httpx
@@ -11,7 +12,7 @@ import pytest
 from groq.types.chat import ChatCompletion, ChatCompletionChunk
 
 from cortexbi_core.agents.chat import TOOLS
-from cortexbi_core.agents.groq_provider import GroqProvider, _to_messages
+from cortexbi_core.agents.groq_provider import GroqProvider, _to_messages, split_keys
 from cortexbi_core.agents.llm import LLMError, ToolCall, ToolResult, Turn
 from cortexbi_core.agents.narrative import NARRATIVE_SCHEMA
 
@@ -319,3 +320,74 @@ async def test_reply_reservation_is_capped_to_the_plans_per_minute_limit() -> No
     uncapped = GroqProvider(client=stub)  # type: ignore[arg-type]
     await uncapped.complete(system=long_prompt, turns=[Turn(role="user", text="q")])
     assert stub.calls[1]["max_completion_tokens"] == 64_000
+
+
+def _clients(stubs: dict[str, _StubGroq]) -> Callable[[str | None], groq.AsyncGroq]:
+    return lambda key: cast("groq.AsyncGroq", stubs[str(key)])
+
+
+def _rejected() -> groq.AuthenticationError:
+    request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    return groq.AuthenticationError("invalid key", response=httpx.Response(401, request=request), body=None)
+
+
+def _done(text: str = "done") -> list[ChatCompletionChunk]:
+    return [_chunk({"role": "assistant", "content": text}), _chunk({}, "stop", USAGE)]
+
+
+def test_keys_are_split_on_commas() -> None:
+    assert split_keys(" gsk_a, gsk_b,,gsk_a ,") == ["gsk_a", "gsk_b"]
+    assert split_keys("") == split_keys(None) == []
+
+
+async def test_a_rate_limited_key_hands_over_to_the_next_at_once() -> None:
+    stubs = {"gsk_a": _StubGroq(_rate_limited("60")), "gsk_b": _StubGroq(_done(), _done("again"))}
+    sleeps: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    provider = GroqProvider(
+        api_key="gsk_a,gsk_b",
+        sleep=sleep,
+        make_client=_clients(stubs),
+    )
+    assert provider.key_count == 2
+    response = await provider.complete(system="s", turns=[Turn(role="user", text="q")])
+    assert response.text == "done"
+    assert sleeps == []  # no waiting while another key is free
+    # The next request starts on the key that worked.
+    assert (await provider.complete(system="s", turns=[Turn(role="user", text="q")])).text == "again"
+    assert len(stubs["gsk_a"].calls) == 1
+
+
+async def test_a_rejected_key_is_skipped_and_every_key_is_tried_once() -> None:
+    stubs = {"gsk_a": _StubGroq(_rejected()), "gsk_b": _StubGroq(_done())}
+    provider = GroqProvider(api_key="gsk_a,gsk_b", make_client=_clients(stubs))
+    assert (await provider.complete(system="s", turns=[Turn(role="user", text="q")])).text == "done"
+
+    both_bad = {"gsk_a": _StubGroq(_rejected()), "gsk_b": _StubGroq(_rejected())}
+    failing = GroqProvider(api_key="gsk_a,gsk_b", make_client=_clients(both_bad))
+    with pytest.raises(LLMError, match="missing or invalid"):
+        await failing.complete(system="s", turns=[Turn(role="user", text="q")])
+
+
+async def test_when_every_key_is_limited_the_short_wait_still_applies() -> None:
+    stubs = {"gsk_a": _StubGroq(_rate_limited("1")), "gsk_b": _StubGroq(_rate_limited("1"), _done())}
+    sleeps: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    provider = GroqProvider(
+        api_key="gsk_a,gsk_b",
+        sleep=sleep,
+        make_client=_clients(stubs),
+    )
+    assert (await provider.complete(system="s", turns=[Turn(role="user", text="q")])).text == "done"
+    assert sleeps == [1.0]
+
+
+def test_the_environment_variable_can_hold_several_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_a,gsk_b,gsk_c")
+    assert GroqProvider().key_count == 3

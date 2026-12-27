@@ -346,6 +346,19 @@ def test_groq_key_from_settings_reaches_the_client(monkeypatch: pytest.MonkeyPat
     assert provider._get_client().api_key == "gsk_test_only"
 
 
+def test_several_comma_separated_keys_reach_every_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None, llm_provider="groq", groq_api_key="gsk_one, gsk_two,gsk_three", analyst_model="m"
+    )
+    main = make_llm(settings)
+    analyst = make_llm_roles(settings)["data_analyst"]
+    assert isinstance(main, GroqProvider)
+    assert isinstance(analyst, GroqProvider)
+    assert main.key_count == analyst.key_count == 3
+    assert main._get_client().api_key == "gsk_one"  # the first key is used until it hits a limit
+
+
 def test_each_agent_gets_its_own_model_and_key() -> None:
     settings = Settings(  # type: ignore[call-arg]
         _env_file=None,

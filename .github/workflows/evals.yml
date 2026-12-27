@@ -1,0 +1,95 @@
+name: Weekly AI evals
+
+# The golden questions against the real model, once a week and on demand. Each run uses Groq
+# credits. Needs the GROQ_API_KEY secret; LANGSMITH_API_KEY (optional) traces every question.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays, 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Chat agent to evaluate
+        type: choice
+        options: [single, team]
+        default: single
+      min_accuracy:
+        description: Fail below this share of correct answers
+        default: "0.9"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals
+  cancel-in-progress: false
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GROQ_TOKENS_PER_MINUTE: ${{ vars.GROQ_TOKENS_PER_MINUTE }}
+      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+      LANGSMITH_PROJECT: ${{ vars.LANGSMITH_PROJECT || 'cortexbi-evals' }}
+      LANGSMITH_ENDPOINT: ${{ vars.LANGSMITH_ENDPOINT }}
+      MODE: ${{ inputs.mode || 'single' }}
+      MIN_ACCURACY: ${{ inputs.min_accuracy || '0.9' }}
+    steps:
+      - name: Check for the Groq key
+        run: |
+          if [ -z "$GROQ_API_KEY" ]; then
+            echo "::error::Add a GROQ_API_KEY secret under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if [ -z "$LANGSMITH_API_KEY" ]; then
+            echo "::notice::No LANGSMITH_API_KEY secret, so this run is not traced."
+          fi
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install
+      - run: uv sync --locked
+      - name: Golden questions against Groq
+        run: >-
+          uv run python -m cortexbi_core.evals --provider groq --mode "$MODE"
+          --min-accuracy "$MIN_ACCURACY" --require-grounded
+      - name: Summary
+        if: always()
+        shell: uv run python {0}
+        run: |
+          import json, os, pathlib
+
+          reports = sorted(pathlib.Path("evals/results").glob("*.json"), key=lambda p: p.stat().st_mtime)
+          lines = ["## AI evals", ""]
+          if not reports:
+              lines.append("No report was written; see the run log.")
+          else:
+              report = json.loads(reports[-1].read_text())
+              s = report["summary"]
+              lines += [
+                  f"Model `{report['model']}`, {report['mode']} agent.",
+                  "",
+                  "| Accuracy | By kind | Latency p50 / p95 | Chat cost | Summaries grounded | Summary cost |",
+                  "|---|---|---|---|---|---|",
+                  f"| {s['accuracy']:.1%} | {', '.join(f'{k} {v}' for k, v in s['by_kind'].items())} "
+                  f"| {s['latency_p50_s']}s / {s['latency_p95_s']}s | ${s['chat_cost_usd']} "
+                  f"| {s['narrative_grounded']} | ${s['narrative_cost_usd']} |",
+              ]
+              failed = [c for c in report["cases"] if not c["passed"]]
+              if failed:
+                  lines += ["", "### Failed questions", ""]
+                  lines += [f"- `{c['id']}`: {c['note']}" for c in failed]
+          if os.environ.get("LANGSMITH_API_KEY"):
+              lines += ["", f"Traces: LangSmith project `{os.environ['LANGSMITH_PROJECT']}`."]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("\n".join(lines) + "\n")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: evals/results/
+          if-no-files-found: ignore
+          retention-days: 90

@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cortexbi_core.agents.llm import Usage
 from cortexbi_core.agents.narrative import PROVIDER_ERROR, Narrative, template_narrative, write_narrative
 from cortexbi_core.agents.trace import Trace
+from cortexbi_core.agents.tracing import flush_langsmith
 from cortexbi_core.analytics import AnalysisOptions, analyze
 from cortexbi_core.analytics.models import AnalysisResult, DataProfile, SemanticModel
 from cortexbi_core.analytics.semantics import semantic_problems
@@ -42,7 +43,7 @@ from .models import AnalysisRun, DatasetStatus, DatasetVersion, ReviewPolicy, Ru
 from .reports.delivery import queue_scheduled_report, send_report
 from .services import Services, build_services
 from .settings import get_settings
-from .telemetry import init_sentry, init_tracing
+from .telemetry import init_langsmith, init_sentry, init_tracing
 
 log = structlog.get_logger("cortexbi.jobs")
 ERROR_LIMIT = 2000
@@ -425,11 +426,13 @@ async def clean_up_demos(ctx: dict[str, Any]) -> None:
 async def startup(ctx: dict[str, Any]) -> None:
     settings = get_settings()
     init_sentry(settings, "worker")
+    init_langsmith(settings)
     ctx["services"] = services = await build_services(settings)
     init_tracing(settings, engine=services.engine)
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    flush_langsmith()
     await _services(ctx).close()
 
 

@@ -11,6 +11,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from cortexbi_core.agents.tracing import flush_langsmith
+
 from . import __version__
 from .deps import ACCESS_COOKIE, REFRESH_COOKIE
 from .errors import install_error_handlers, problem
@@ -36,6 +38,7 @@ from .telemetry import (
     ARQ_QUEUE,
     Metrics,
     MetricsMiddleware,
+    init_langsmith,
     init_sentry,
     init_tracing,
     metrics_allowed,
@@ -93,6 +96,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     settings = settings or get_settings()
     configure_logging(json=settings.env != "development")
     init_sentry(settings, "api")
+    init_langsmith(settings)
     metrics = Metrics()
 
     @asynccontextmanager
@@ -103,6 +107,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         try:
             yield
         finally:
+            flush_langsmith()
             if owned:
                 await app.state.services.close()
 

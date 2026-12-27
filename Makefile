@@ -36,13 +36,13 @@ worker:             ## Run the background worker (Linux/macOS; arq needs POSIX s
 check: lint typecheck test
 
 evals:              ## Validate the eval harness offline (free)
-	uv run python -m cortexbi_core.evals --provider oracle
+	uv run python -m cortexbi_core.evals --provider oracle $(ARGS)
 
 evals-live:         ## Run the golden questions against Groq (uses API credits)
-	uv run python -m cortexbi_core.evals --provider groq
+	uv run python -m cortexbi_core.evals --provider groq $(ARGS)
 
 evals-team:         ## Run the golden questions against Groq with the multi-agent team (uses API credits)
-	uv run python -m cortexbi_core.evals --provider groq --mode team
+	uv run python -m cortexbi_core.evals --provider groq --mode team $(ARGS)
 
 mcp:                ## Serve the shared analysis tools over MCP (stdio) for a local file: make mcp DATA=sales.csv
 	uv run cortexbi-mcp --data $(DATA) --analyze

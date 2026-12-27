@@ -13,6 +13,7 @@ dependencies = [
     "duckdb>=1.1",
     "groq>=1.7.0",
     "httpx>=0.28",
+    "langsmith>=0.18",
     "numpy>=2.1",
     "pandas>=2.2.3",
     "pydantic>=2.9",
