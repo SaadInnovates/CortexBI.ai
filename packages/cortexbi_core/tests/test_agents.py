@@ -417,6 +417,24 @@ def test_usage_accumulates() -> None:
     assert json.dumps(total.as_dict())
 
 
+def test_gemini_answers_are_priced() -> None:
+    # A million tokens each way on the Flash-Lite alias: $0.30 in + $2.50 out.
+    usage = Usage.priced(
+        "gemini-flash-lite-latest",
+        input_tokens=1_000_000,
+        output_tokens=1_000_000,
+        cache_read=0,
+        cache_write=0,
+    )
+    assert usage.cost_usd == pytest.approx(2.80)
+    assert (
+        Usage.priced(
+            "gemini-flash-latest", input_tokens=1000, output_tokens=0, cache_read=0, cache_write=0
+        ).cost_usd
+        > 0
+    )
+
+
 class _StubStream:
     def __init__(self, message: BetaMessage, texts: list[str], error: Exception | None) -> None:
         self._message, self._texts, self._error = message, texts, error

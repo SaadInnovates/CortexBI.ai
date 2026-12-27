@@ -75,6 +75,15 @@ PRICES: dict[str, Price] = {
     "openai/gpt-oss-120b": Price(0.33, 0.71, 0.33, 0.0),
     "openai/gpt-oss-20b": Price(0.17, 0.36, 0.17, 0.0),
     "qwen/qwen3.8-27b": Price(0.80, 4.00, 0.80, 0.0),
+    # Gemini paid-tier list prices (the free tier costs nothing). The "-latest" aliases follow
+    # whichever model Google points them at, so they take the highest current price in their
+    # family; Flash uses its rate from 1 January 2027. Cached tokens are billed at the input rate.
+    "gemini-flash-latest": Price(1.50, 7.50, 1.50, 0.0),
+    "gemini-3.8-flash": Price(1.50, 7.50, 1.50, 0.0),
+    "gemini-flash-lite-latest": Price(0.30, 2.50, 0.30, 0.0),
+    "gemini-3.5-flash-lite": Price(0.30, 2.50, 0.30, 0.0),
+    "gemini-3.1-flash-lite": Price(0.25, 1.50, 0.25, 0.0),
+    # Cohere's Command A+ is free on API keys up to the rate limit, so it stays unpriced.
 }
 
 
