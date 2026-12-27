@@ -331,6 +331,12 @@ def _rejected() -> groq.AuthenticationError:
     return groq.AuthenticationError("invalid key", response=httpx.Response(401, request=request), body=None)
 
 
+def _restricted() -> groq.BadRequestError:
+    request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    body = {"error": {"message": "Organization has been restricted.", "type": "invalid_request_error"}}
+    return groq.BadRequestError("restricted", response=httpx.Response(400, request=request), body=body)
+
+
 def _done(text: str = "done") -> list[ChatCompletionChunk]:
     return [_chunk({"role": "assistant", "content": text}), _chunk({}, "stop", USAGE)]
 
@@ -370,6 +376,37 @@ async def test_a_rejected_key_is_skipped_and_every_key_is_tried_once() -> None:
     failing = GroqProvider(api_key="gsk_a,gsk_b", make_client=_clients(both_bad))
     with pytest.raises(LLMError, match="missing or invalid"):
         await failing.complete(system="s", turns=[Turn(role="user", text="q")])
+
+
+async def test_a_key_from_a_restricted_account_hands_over_to_the_next() -> None:
+    stubs = {"gsk_a": _StubGroq(_restricted()), "gsk_b": _StubGroq(_done(), _done("again"))}
+    provider = GroqProvider(api_key="gsk_a,gsk_b", make_client=_clients(stubs))
+    assert (await provider.complete(system="s", turns=[Turn(role="user", text="q")])).text == "done"
+    assert (await provider.complete(system="s", turns=[Turn(role="user", text="q")])).text == "again"
+    assert len(stubs["gsk_a"].calls) == 1  # not retried: the next request stays on the key that works
+
+    alone = GroqProvider(client=_StubGroq(_restricted()))  # type: ignore[arg-type]
+    with pytest.raises(LLMError, match="refused this account"):
+        await alone.complete(system="s", turns=[Turn(role="user", text="q")])
+
+
+async def test_refused_keys_leave_the_rotation_and_a_limit_waits_on_the_good_one() -> None:
+    stubs = {
+        "gsk_a": _StubGroq(_rate_limited("1"), _rate_limited("1"), _done(), _done("again")),
+        "gsk_b": _StubGroq(_restricted()),
+        "gsk_c": _StubGroq(_restricted()),
+    }
+    sleeps: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    provider = GroqProvider(api_key="gsk_a,gsk_b,gsk_c", sleep=sleep, make_client=_clients(stubs))
+    # a is limited, b and c are refused: back on a, still limited, the request waits briefly.
+    assert (await provider.complete(system="s", turns=[Turn(role="user", text="q")])).text == "done"
+    assert sleeps == [1.0]
+    assert (await provider.complete(system="s", turns=[Turn(role="user", text="q")])).text == "again"
+    assert len(stubs["gsk_b"].calls) == len(stubs["gsk_c"].calls) == 1  # never tried again
 
 
 async def test_when_every_key_is_limited_the_short_wait_still_applies() -> None:

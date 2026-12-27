@@ -94,6 +94,7 @@ class GroqProvider:
         env_key = os.environ.get("GROQ_API_KEY") if client is None else None
         self._keys = split_keys(api_key if api_key is not None else env_key)
         self._key = 0  # index of the key in use; stays on the last one that worked
+        self._refused: set[int] = set()  # keys whose account Groq refused: skipped from then on
         self._clients: dict[int, groq.AsyncGroq] = {0: client} if client is not None else {}
         self._make_client = make_client or (lambda key: groq.AsyncGroq(api_key=key))
         self._sleep = sleep
@@ -112,9 +113,18 @@ class GroqProvider:
                 raise LLMError("Groq credentials are missing (set GROQ_API_KEY)") from error
         return self._clients[self._key]
 
+    def _can_switch(self, switches: int) -> bool:
+        """Whether another usable key is left to try for this request (each is tried once)."""
+        others = any(i != self._key and i not in self._refused for i in range(self.key_count))
+        return others and switches + 1 < self.key_count
+
     def _next_key(self, reason: str) -> None:
         # Keys are logged by position only, never by value.
-        previous, self._key = self._key, (self._key + 1) % self.key_count
+        previous = self._key
+        for step in range(1, self.key_count):
+            if (candidate := (previous + step) % self.key_count) not in self._refused:
+                self._key = candidate
+                break
         log.warning(
             "Groq key %d of %d %s on %s; switching to key %d",
             previous + 1,
@@ -166,13 +176,20 @@ class GroqProvider:
             try:
                 return await self._send(params, output_schema, tracked if on_text else None)
             except groq.AuthenticationError as error:
-                if switches + 1 < self.key_count:
+                if self._can_switch(switches):
                     switches += 1
                     self._next_key("was rejected")
                     continue
                 raise LLMError("Groq credentials are missing or invalid") from error
+            except _AccountRefusedError as refused:
+                # Not counted as a switch: the refused key leaves the rotation, so this ends.
+                self._refused.add(self._key)
+                if not streamed and self._can_switch(0):
+                    self._next_key("belongs to an account Groq refused")
+                    continue
+                raise LLMError("Groq refused this account; check its keys") from refused.error
             except groq.RateLimitError as error:
-                if not streamed and switches + 1 < self.key_count:
+                if not streamed and self._can_switch(switches):
                     switches += 1
                     self._next_key("hit a rate limit")
                     continue
@@ -211,6 +228,9 @@ class GroqProvider:
         except (groq.RateLimitError, groq.AuthenticationError):
             raise  # handled by the caller, which can move to another key
         except groq.APIStatusError as error:
+            if _account_refused(error):
+                log.warning("Groq refused the account on %s: %s", self.model, _error_message(error))
+                raise _AccountRefusedError(error) from error  # the caller tries the next key
             # The provider's own text can name the account (organisation IDs, plan details): log it,
             # and give callers, which may show the message to end users, only the status and code.
             log.warning(
@@ -382,6 +402,21 @@ def _retry_after(error: groq.APIStatusError, attempt: int) -> float:
         return max(0.0, float(header)) if header else 2.0 * (attempt + 1)
     except ValueError:
         return 2.0 * (attempt + 1)
+
+
+class _AccountRefusedError(Exception):
+    """A key whose account can't be used (restricted, forbidden): another key may still work."""
+
+    def __init__(self, error: groq.APIStatusError) -> None:
+        super().__init__(error.status_code)
+        self.error = error
+
+
+def _account_refused(error: groq.APIStatusError) -> bool:
+    # Groq answers 400 "Organization has been restricted" (no stable code yet) or 403 for these.
+    if error.status_code == 403 or _error_code(error) == "organization_restricted":
+        return True
+    return error.status_code == 400 and "organization has been restricted" in _error_message(error).lower()
 
 
 def _error_code(error: groq.APIStatusError) -> str:

@@ -92,8 +92,9 @@ def _tool_call(call: ToolCall) -> dict[str, Any]:
 
 
 def _drop(key: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    def process(data: dict[str, Any]) -> dict[str, Any]:
-        return {k: v for k, v in data.items() if k != key}
+    def process(data: dict[str, Any] | None) -> dict[str, Any]:
+        # None when the call failed: the run records the error instead.
+        return {k: v for k, v in data.items() if k != key} if isinstance(data, dict) else {}
 
     return process
 
