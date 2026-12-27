@@ -19,6 +19,7 @@ from cortexbi_core.agents.llm import (
     ToolCall,
     ToolSpec,
     Turn,
+    Usage,
 )
 from cortexbi_core.agents.sql import Sandbox
 from cortexbi_core.agents.team import ANALYST, CHART_DESIGNER, TeamAgent
@@ -251,3 +252,18 @@ async def test_step_limits(who: str) -> None:
         partial = provider.lead.requests[1].turns[-1].tool_results[0].content
         assert "ran out of steps" in partial
         assert outcome.answer == "final"
+
+
+async def test_a_report_cut_off_at_the_length_limit_is_flagged_to_the_lead() -> None:
+    cut = LLMResponse(
+        Turn(role="assistant", text="| 2024-01 | 420 |\n| 2024-02 | 367 |"), "max_tokens", Usage(), "m"
+    )
+    provider = Routed(
+        lead=ScriptedProvider([[ToolCall("d1", "ask_data_analyst", {"task": "Monthly revenue"})], "Done."]),
+        analyst=ScriptedProvider([cut]),
+    )
+    await _agent(provider).answer([], "When did revenue peak?", Events())
+    report = provider.lead.requests[1].turns[-1].tool_results[0].content
+    assert report.startswith("| 2024-01 | 420 |")
+    assert "CUT OFF AT THE LENGTH LIMIT" in report
+    assert "peaks" in report

@@ -24,6 +24,7 @@ class LoopOutcome:
     usage: Usage
     stopped_early: bool = False
     error: str | None = None  # set when the provider failed
+    cut_off: bool = False  # the final text hit the output limit, so its end is missing
 
 
 async def run_tool_loop(
@@ -58,7 +59,8 @@ async def run_tool_loop(
         usage = usage + response.usage
         turns.append(response.turn)
         if not response.tool_calls:
-            return LoopOutcome(response.text, tuple(turns[start:]), usage)
+            cut_off = response.stop_reason == "max_tokens"
+            return LoopOutcome(response.text, tuple(turns[start:]), usage, cut_off=cut_off)
         if parallel_tools:
             results = list(
                 await asyncio.gather(*(traced_tool(run_tool, call) for call in response.tool_calls))

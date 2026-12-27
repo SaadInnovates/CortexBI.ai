@@ -70,6 +70,9 @@ answer it from the DuckDB table `data`.
 - Aggregate in SQL. Check your result makes sense before reporting it.
 - Report back briefly: the answer, the key numbers with units and periods, and the SQL behind each
   number. If the data cannot answer the task, say exactly what is missing. Do not speculate.
+- Never paste a long table (more than about 12 rows): it gets cut off. For a long result, report what
+  matters instead (totals, peaks and lows with their dates, first and latest values), each computed
+  in SQL (MAX, MIN, ORDER BY ... LIMIT), not picked out by eye.
 - {SAFETY}""",
 )
 
@@ -101,6 +104,8 @@ ONE dataset (the DuckDB table `data`) by delegating to your specialists, then wr
 - Because they work in parallel, give both the same exact definition: the metric, the periods being
   compared (with dates), filters and grouping. The chart must show the same numbers you will report.
 - Split a broad question into a few focused tasks rather than one vague one.
+- Ask the analyst for the numbers that answer the question (totals, peaks and lows with dates, latest
+  values, changes), not for full month-by-month tables: long reports get cut off.
 - Only state numbers that appear in your specialists' reports. Never compute or guess numbers yourself.
 - Charts appear next to your answer automatically. Never write image links or markdown images.
 - If the data cannot answer the question, say so plainly and suggest what data would.
@@ -180,7 +185,18 @@ class _Run:
         if outcome.stopped_early:
             partial = outcome.text or "no report"
             return ToolResult(call.id, f"The {specialist.title.lower()} ran out of steps. Partial: {partial}")
+        if outcome.cut_off:
+            return ToolResult(call.id, (outcome.text or "") + _cut_off_report(specialist.title))
         return ToolResult(call.id, outcome.text or "(empty report)")
+
+
+def _cut_off_report(title: str) -> str:
+    """Said loudly: a report cut short reads like a whole one, and its missing rows hide the real peak."""
+    return (
+        f"\n\nTHIS REPORT WAS CUT OFF AT THE LENGTH LIMIT; everything after this point is missing. Do not "
+        f"state totals, peaks, lows, rankings or latest values from it: ask the {title.lower()} again for "
+        "just those numbers."
+    )
 
 
 @dataclass

@@ -24,7 +24,7 @@ from .llm import (
     Usage,
 )
 
-Reply = str | dict[str, Any] | list[ToolCall] | Exception
+Reply = str | dict[str, Any] | list[ToolCall] | Exception | LLMResponse
 Script = Reply | Callable[["Request"], Reply]
 
 
@@ -64,6 +64,8 @@ class ScriptedProvider:
         reply = item(request) if callable(item) else item
         if isinstance(reply, Exception):
             raise reply
+        if isinstance(reply, LLMResponse):  # a whole response, e.g. one cut off at max_tokens
+            return reply
 
         usage = Usage(input_tokens=100, output_tokens=50, cost_usd=0.0, calls=1)
         if isinstance(reply, list):
