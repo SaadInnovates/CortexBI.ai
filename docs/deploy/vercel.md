@@ -18,7 +18,7 @@ changes: Docker Compose plus the Arq worker, as before.
 
 ## Limits to know first
 
-- **Services, Queues, Schedules and container functions are in beta** on Vercel.
+- **Services, Queues, Schedules and Large Functions are in beta** on Vercel.
 - **Uploads: at most 4.5 MB per file.** Vercel functions reject larger request bodies. Bigger
   datasets can come in through a data source (Postgres, MongoDB, REST), which the worker fetches
   itself.
@@ -68,6 +68,7 @@ if you want previews to work. Values in angle brackets are yours to fill in.
 |---|---|
 | `CORTEXBI_ENV` | `production` |
 | `DB_APP_PASSWORD` | a random string of at least 24 letters and digits (the app's database password) |
+| `VERCEL_SUPPORT_LARGE_FUNCTIONS` | `1`: the API's bundle (about 530 MB, mostly the analytics libraries) is over the standard 500 MB Python limit. Large Functions (public beta) allow up to 5 GB |
 | `DB_POOL_SIZE` | `2` |
 | `JOB_QUEUE` | `vercel` |
 | `STORAGE_BACKEND` | `vercel_blob` |
@@ -77,7 +78,7 @@ if you want previews to work. Values in angle brackets are yours to fill in.
 | `COOKIE_SECURE` | `true` |
 | `CLIENT_IP_HEADER` | `x-forwarded-for` |
 | `MAX_UPLOAD_BYTES` | `4000000` |
-| `WEB_URL` | `https://<your-project>.vercel.app` (or your own domain) |
+| `WEB_URL` | your public address, `https://<your-project>.vercel.app` (or your own domain). Not the `-<team>.vercel.app` one, which only you can open |
 | `CORS_ORIGINS` | `["https://<your-project>.vercel.app"]` |
 | `LLM_PROVIDER` | `groq` |
 | `GROQ_API_KEY` | your Groq key, or several separated by commas |
@@ -134,5 +135,6 @@ Never put these values in the repository or in chat.
 | Build fails: `bypasses row-level security` | `DB_APP_PASSWORD` is unset for Production. |
 | `403 Cross-site request blocked` | The page and the API are on different domains. Use one domain, and add custom domains to `CORS_ORIGINS`. |
 | Uploads fail with 413 | The file is over 4.5 MB. |
+| Build fails: `LAMBDA_SIZE_EXCEEDED` | `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` is missing. Add it and redeploy. |
 | Analyses stay "queued" | `JOB_QUEUE` isn't `vercel`, or the build log shows no queue subscriber. Check the function logs for `job.` lines. |
 | Timed jobs never run | `CRON_SECRET` is missing, so the schedule routes answer 404. |
