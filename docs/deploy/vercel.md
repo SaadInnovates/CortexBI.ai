@@ -44,17 +44,12 @@ changes: Docker Compose plus the Arq worker, as before.
 2. Connect it to the project for **Production** (and Preview, if previews should work).
    Vercel adds `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED` (direct) and a few `PG*`
    variables. Both URLs log in as the database owner.
-3. Open the database in Neon (**Open in Neon**) → **SQL Editor**, and create the app's own login.
-   Replace the password with a long random one (letters and digits only keep the URL simple):
 
-   ```sql
-   CREATE ROLE cortexbi_app LOGIN PASSWORD 'replace-with-a-long-random-password'
-     NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
-   GRANT CONNECT ON DATABASE neondb TO cortexbi_app;
-   ```
-
-   The API connects as this role, which row-level security applies to, so one workspace can
-   never read another's rows. The migrations grant it access to each table.
+You don't set any database address yourself. Each production build uses
+`DATABASE_URL_UNPOOLED` (the owner) to create the app's own login, `cortexbi_app`, with the
+password in `DB_APP_PASSWORD` (step 4), and to migrate. The API then logs in as `cortexbi_app`
+on Neon's pooled host. Row-level security applies to that role, so one workspace can never read
+another's rows.
 
 ## 3. Add Redis (Upstash) and file storage (Blob)
 
@@ -72,8 +67,7 @@ if you want previews to work. Values in angle brackets are yours to fill in.
 | Name | Value |
 |---|---|
 | `CORTEXBI_ENV` | `production` |
-| `CORTEXBI_DATABASE_URL` | Neon's `DATABASE_URL` with the user and password swapped for `cortexbi_app` and its password: `postgres://cortexbi_app:<password>@<the same pooled host>/neondb?sslmode=require` |
-| `MIGRATION_DATABASE_URL` | the value of Neon's `DATABASE_URL_UNPOOLED` (copy it from the variable list) |
+| `DB_APP_PASSWORD` | a random string of at least 24 letters and digits (the app's database password) |
 | `DB_POOL_SIZE` | `2` |
 | `JOB_QUEUE` | `vercel` |
 | `STORAGE_BACKEND` | `vercel_blob` |
@@ -110,11 +104,12 @@ Never put these values in the repository or in chat.
 1. **Deployments**, then the failed deployment's **⋯ → Redeploy** (or push a commit to `main`).
 2. In the build log for the `api` service, look for:
    - `vercel_build: copied cortexbi_core into .../_vendor`
+   - `vercel_build: the app's role 'cortexbi_app' is ready`
    - `vercel_build: database migrated`
    - `vercel_build: the app connects as 'cortexbi_app', which row-level security applies to`
 
-   If the last check fails, `CORTEXBI_DATABASE_URL` points at the owner account. Fix it and
-   redeploy. A failed build never replaces the live version.
+   If the last check fails, `DB_APP_PASSWORD` is missing for Production. Add it and redeploy.
+   A failed build never replaces the live version.
 3. Open `https://<your-project>.vercel.app/healthz` (should show `{"status":"ok"}`) and `/readyz` (database and
    Redis reachable).
 4. Sign up, upload a small CSV, run an analysis and approve the summary. The analysis runs on
@@ -135,8 +130,8 @@ Never put these values in the repository or in chat.
 
 | Symptom | Likely cause |
 |---|---|
-| Build fails: `set MIGRATION_DATABASE_URL` | The variable is missing for Production. |
-| Build fails: `bypasses row-level security` | `CORTEXBI_DATABASE_URL` is unset or uses the owner. |
+| Build fails: `connect Neon (DATABASE_URL_UNPOOLED)` | Neon isn't connected to the project for Production. |
+| Build fails: `bypasses row-level security` | `DB_APP_PASSWORD` is unset for Production. |
 | `403 Cross-site request blocked` | The page and the API are on different domains. Use one domain, and add custom domains to `CORS_ORIGINS`. |
 | Uploads fail with 413 | The file is over 4.5 MB. |
 | Analyses stay "queued" | `JOB_QUEUE` isn't `vercel`, or the build log shows no queue subscriber. Check the function logs for `job.` lines. |

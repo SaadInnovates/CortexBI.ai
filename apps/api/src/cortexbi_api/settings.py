@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 from .db import async_url
 
@@ -30,8 +31,15 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://cortexbi_app:cortexbi_app@localhost:5433/cortexbi",
         validation_alias=AliasChoices("cortexbi_database_url", "database_url"),
     )
-    migration_database_url: str = "postgresql+asyncpg://cortexbi:cortexbi@localhost:5433/cortexbi"
+    # DATABASE_URL_UNPOOLED: Neon's direct owner connection on Vercel, used when this isn't set.
+    migration_database_url: str = Field(
+        "postgresql+asyncpg://cortexbi:cortexbi@localhost:5433/cortexbi",
+        validation_alias=AliasChoices("migration_database_url", "database_url_unpooled"),
+    )
     db_app_role: str = "cortexbi_app"
+    # Set: the app logs in as db_app_role with this password, on DATABASE_URL's host and database.
+    # On Vercel the build creates the role with it, so DATABASE_URL can stay Neon's owner URL.
+    db_app_password: SecretStr | None = None
     # Connections each process keeps open. On serverless hosts (many small instances) keep it small.
     db_pool_size: int = 10
     redis_url: str = "redis://localhost:6379/0"
@@ -159,6 +167,15 @@ class Settings(BaseSettings):
     @classmethod
     def _async_driver(cls, url: str) -> str:
         return async_url(url)
+
+    @model_validator(mode="after")
+    def _app_role_credentials(self) -> Settings:
+        if self.db_app_password is not None:
+            url = make_url(self.database_url).set(
+                username=self.db_app_role, password=self.db_app_password.get_secret_value()
+            )
+            self.database_url = url.render_as_string(hide_password=False)
+        return self
 
     @model_validator(mode="after")
     def _production_requires_real_secrets(self) -> Settings:

@@ -283,3 +283,34 @@ def test_cortexbi_database_url_wins_over_the_integrations_database_url(
     assert "neondb_owner" in Settings(_env_file=None).database_url  # type: ignore[call-arg]
     monkeypatch.setenv("CORTEXBI_DATABASE_URL", "postgres://cortexbi_app:y@ep-a-pooler.neon.tech/neondb")
     assert "cortexbi_app" in Settings(_env_file=None).database_url  # type: ignore[call-arg]
+
+
+def test_the_app_logs_in_as_its_own_role_on_neons_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    owner = "postgres://neondb_owner:o@ep-a-pooler.neon.tech/neondb?sslmode=require"
+    monkeypatch.setenv("DATABASE_URL", owner)
+    monkeypatch.setenv("DATABASE_URL_UNPOOLED", owner.replace("-pooler", ""))
+    monkeypatch.setenv("DB_APP_PASSWORD", "a" * 32)
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert (
+        settings.database_url
+        == f"postgresql+asyncpg://cortexbi_app:{'a' * 32}@ep-a-pooler.neon.tech/neondb?ssl=require"
+    )
+    assert settings.migration_database_url.startswith("postgresql+asyncpg://neondb_owner:o@ep-a.neon.tech/")
+
+
+def test_the_build_only_puts_plain_role_names_and_passwords_into_sql() -> None:
+    import importlib.util  # noqa: PLC0415
+
+    spec = importlib.util.spec_from_file_location(
+        "vercel_build", Path(__file__).parents[1] / "vercel_build.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    vercel_build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vercel_build)
+    statements = vercel_build.role_statements("cortexbi_app", "b" * 32)
+    assert any("PASSWORD 'bbbb" in statement for statement in statements)
+    with pytest.raises(SystemExit, match="DB_APP_PASSWORD"):
+        vercel_build.role_statements("cortexbi_app", "x' SUPERUSER --" + "y" * 24)
+    with pytest.raises(SystemExit, match="DB_APP_ROLE"):
+        vercel_build.role_statements('app"; DROP', "b" * 32)
