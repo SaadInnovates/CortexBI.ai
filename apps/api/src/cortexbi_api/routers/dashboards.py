@@ -49,6 +49,8 @@ from .datasets import latest_version
 
 log = logging.getLogger(__name__)
 
+# What a saved chart keeps: the drawing, and for grouped charts how to pivot it again on refresh.
+CHART_KEYS = ("kind", "title", "x", "y", "sql", "data", "series", "metric")
 router = APIRouter(prefix="/workspaces/{workspace_id}/dashboards", tags=["dashboards"])
 public = APIRouter(prefix="/shared", tags=["shared"])
 
@@ -197,7 +199,7 @@ async def _snapshot(ctx: WorkspaceContext, body: WidgetIn) -> tuple[str, str, di
         "message_id": message.id,
     }
     if source.kind == "chart":
-        spec = {k: item.get(k) for k in ("kind", "title", "x", "y", "sql", "data")}
+        spec = {k: item[k] for k in CHART_KEYS if k in item}
         return "chart", body.title or str(item.get("title") or "Chart"), spec, origin
     spec = {
         "sql": item.get("sql"),
@@ -320,8 +322,12 @@ async def refresh_dashboard(dashboard_id: uuid.UUID, ctx: EditorCtx, services: S
         try:
             if widget.kind == "chart":
                 spec = widget.spec
-                fresh = toolkit.make_chart(spec["kind"], spec["title"], sql, spec["x"], spec["y"])
-                widget.spec = {k: fresh.get(k) for k in ("kind", "title", "x", "y", "sql", "data")}
+                series = spec.get("series") or ""
+                y = [spec["metric"]] if series else spec["y"]
+                fresh = toolkit.make_chart(
+                    spec["kind"], spec["title"], sql, spec["x"], y, series=series, check_rows=False
+                )
+                widget.spec = {k: fresh[k] for k in CHART_KEYS if k in fresh}
             else:
                 result = toolkit.run_sql(sql, widget.spec.get("purpose") or "", max_rows=TABLE_ROWS + 1)
                 widget.spec = {

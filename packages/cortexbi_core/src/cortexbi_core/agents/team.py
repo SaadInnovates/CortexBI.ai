@@ -81,6 +81,9 @@ CHART_DESIGNER = Specialist(
 render the chart(s) it needs from the DuckDB table `data` with make_chart.
 - Pick the simplest fitting kind: line/area for time, bar for comparing categories, pie only for a
   few shares of a whole, scatter for two measures. Sort categories meaningfully; keep at most ~12 bars.
+- Comparing groups over time (e.g. revenue by month for each channel)? Return one row per period and
+  group, set series to the group column and give one y: each group gets its own line. Keep it to at
+  most 5 groups.
 - Use run_sql first only if you need to check columns or values.
 - Make at most two charts. Report back in one or two sentences what each chart shows.
 - {SAFETY}""",

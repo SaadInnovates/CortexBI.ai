@@ -172,3 +172,44 @@ async def test_roles_and_tenancy(
     ).json()
     stolen = await outsider.post(f"/api/v1/workspaces/{other_ws}/dashboards/{theirs['id']}/widgets", json=pin)
     assert stolen.status_code == 404
+
+
+async def test_a_grouped_chart_keeps_its_groups_when_pinned_and_refreshed(
+    client: httpx.AsyncClient, queue: Any, llm: ScriptedProvider, register: Any, first_workspace: Any
+) -> None:
+    await register(client, "grouped@example.com")
+    ws = await first_workspace(client)
+    dataset_id = await _ready_dataset(client, queue, ws)
+    conversation = (
+        await client.post(f"/api/v1/workspaces/{ws}/conversations", json={"dataset_id": dataset_id})
+    ).json()
+    url = f"/api/v1/workspaces/{ws}/conversations/{conversation['id']}"
+    sql = "SELECT region, channel, SUM(revenue) AS revenue FROM data GROUP BY 1, 2 ORDER BY 1"
+    chart_call = {
+        "kind": "bar",
+        "title": "Revenue by region and channel",
+        "sql": sql,
+        "x": "region",
+        "y": ["revenue"],
+        "series": "channel",
+    }
+    llm.script = [[ToolCall("c1", "make_chart", chart_call)], "Shown by channel."]
+    await client.post(f"{url}/messages", json={"question": "Revenue by region and channel?"})
+    message_id = int((await client.get(url)).json()["messages"][1]["id"])
+
+    base = f"/api/v1/workspaces/{ws}/dashboards"
+    dashboard = (await client.post(base, json={"name": "Channels"})).json()
+    widget = (
+        await client.post(
+            f"{base}/{dashboard['id']}/widgets",
+            json={"source": {"message_id": message_id, "kind": "chart", "index": 0}},
+        )
+    ).json()
+    groups = widget["spec"]["y"]
+    assert len(groups) == 3  # one bar set per channel, not one series through all of them
+    assert len(widget["spec"]["data"]) == 4  # one row per region
+
+    assert (await client.post(f"{base}/{dashboard['id']}/refresh")).json() == {"refreshed": 1, "failed": []}
+    fresh = (await client.get(f"{base}/{dashboard['id']}")).json()["widgets"][0]["spec"]
+    assert fresh["y"] == groups
+    assert len(fresh["data"]) == 4

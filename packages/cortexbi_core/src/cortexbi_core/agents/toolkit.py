@@ -26,9 +26,10 @@ from ..analytics.models import Fact, SemanticModel
 from .llm import ToolCall, ToolResult, ToolSpec
 from .sql import Sandbox, UnsafeSQLError
 
-ROWS_TO_MODEL = 50
+ROWS_TO_MODEL = 100  # e.g. two years of monthly rows for four groups fit whole
 ROWS_TO_UI = 200
 CHART_ROWS = 500
+CHART_SERIES = 5  # the UI's palette has five series colours, assigned in a fixed order
 MAX_FINDINGS = 80
 
 EventSink = Callable[[str, dict[str, Any]], Awaitable[None]]
@@ -54,6 +55,7 @@ class ChartInput(_Input):
     sql: str = Field(min_length=1, max_length=8000)
     x: str
     y: list[str] = Field(min_length=1, max_length=6)
+    series: str = Field(default="", max_length=128)
 
 
 class ToolInputError(ValueError):
@@ -77,7 +79,8 @@ SPECS: dict[str, ToolSpec] = {
             description=(
                 "Run one read-only DuckDB SELECT over the table `data` and get the rows back. "
                 "Use it for any number the user asks about. Aggregate in SQL instead of fetching raw rows; "
-                f"at most {ROWS_TO_MODEL} rows are shown to you."
+                f"at most {ROWS_TO_MODEL} rows are shown to you. Compute totals, peaks, lows and rankings in "
+                "SQL (SUM, MAX, sort with a LIMIT), never by reading them off a cut-off result."
             ),
             input_schema=_closed(
                 {
@@ -103,7 +106,9 @@ SPECS: dict[str, ToolSpec] = {
             name="make_chart",
             description=(
                 "Render a chart for the user from a SELECT over `data`. x is the category/time column and y "
-                "the numeric columns of the query result. "
+                "the numeric columns of the query result. When the result has one row per x AND group "
+                "(e.g. month and channel), set series to the group column and give one y: each group "
+                "becomes its own line or bar set (at most 5 groups). Otherwise series is ''. "
                 "Use when a visual helps (trends, comparisons, shares)."
             ),
             input_schema=_closed(
@@ -113,6 +118,7 @@ SPECS: dict[str, ToolSpec] = {
                     "sql": {"type": "string"},
                     "x": {"type": "string"},
                     "y": {"type": "array", "items": {"type": "string"}},
+                    "series": {"type": "string"},
                 }
             ),
         ),
@@ -201,19 +207,94 @@ class Toolkit:
         matched = [f for f in self.facts if f.id.startswith(prefix)][:MAX_FINDINGS]
         return [{"id": f.id, "label": f.label, "value": json_value(f.value)} for f in matched]
 
-    def make_chart(self, kind: ChartKind, title: str, sql: str, x: str, y: Sequence[str]) -> dict[str, Any]:
+    def make_chart(
+        self,
+        kind: ChartKind,
+        title: str,
+        sql: str,
+        x: str,
+        y: Sequence[str],
+        *,
+        series: str = "",
+        check_rows: bool = True,
+    ) -> dict[str, Any]:
+        """A chart spec; with ``series`` the rows are pivoted to one column per group.
+
+        ``check_rows`` refuses several rows per x (drawn as one zigzag line); refreshing a chart
+        saved before that check existed turns it off.
+        """
         result = self.sandbox.run(sql, max_rows=CHART_ROWS)
-        missing = [c for c in (x, *y) if c not in result.columns]
+        missing = [c for c in (x, *y, *([series] if series else [])) if c not in result.columns]
         if missing:
             raise ToolInputError(f"Columns {missing} are not in the query result {list(result.columns)}")
-        return {
-            "kind": kind,
-            "title": title,
-            "x": x,
-            "y": list(y),
-            "sql": result.sql,
-            "data": [{k: json_value(v) for k, v in r.items()} for r in result.records()],
-        }
+        rows = [{k: json_value(v) for k, v in r.items()} for r in result.records()]
+        if series:
+            columns, rows = _pivot(rows, x, y, series)
+        else:
+            columns = list(y)
+            if check_rows and kind in ("line", "area", "bar"):
+                _require_one_row_per_x(rows, x)
+        spec = {"kind": kind, "title": title, "x": x, "y": columns, "sql": result.sql, "data": rows}
+        if series:
+            spec |= {"series": series, "metric": y[0]}  # how to pivot again when the chart is refreshed
+        return spec
+
+
+def _cut_off_note(shown: int, total: str) -> str:
+    """Said loudly: a partial result read as the whole one gives wrong peaks and totals."""
+    return (
+        f"\n\nONLY THE FIRST {shown} OF {total} ROWS ARE SHOWN; the rest are hidden from you. Do not state "
+        "totals, averages, peaks, lows, rankings or 'latest' values from these rows: run another query "
+        "that computes them (SUM, MAX, ORDER BY ... LIMIT) or narrows the result."
+    )
+
+
+def _require_one_row_per_x(rows: list[dict[str, Any]], x: str) -> None:
+    """Several rows for one x would be drawn as a single zigzag line through every group."""
+    seen: set[str] = set()
+    for row in rows:
+        key = str(row[x])
+        if key in seen:
+            raise ToolInputError(
+                f"x value {key!r} appears in more than one row, so the groups would be drawn as one line. "
+                "Set series to the column that tells the rows apart (one line per group), or aggregate "
+                "to one row per x."
+            )
+        seen.add(key)
+
+
+def _pivot(
+    rows: list[dict[str, Any]], x: str, y: Sequence[str], series: str
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Long rows (x, group, value) to one row per x with a column per group, largest group first."""
+    if len(y) != 1:
+        raise ToolInputError("With series set, give exactly one y column (the value to plot per group).")
+    metric = y[0]
+    totals: dict[str, float] = {}
+    for row in rows:
+        value = row[metric]
+        group = str(row[series])
+        totals[group] = totals.get(group, 0.0) + (
+            abs(float(value)) if isinstance(value, int | float) else 0.0
+        )
+    if len(totals) > CHART_SERIES:
+        raise ToolInputError(
+            f"series {series!r} has {len(totals)} groups; a chart shows at most {CHART_SERIES}. "
+            "Filter to the largest groups or group them more coarsely in the SQL."
+        )
+    groups = sorted(totals, key=lambda g: -totals[g])
+    pivoted: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        key = str(row[x])
+        target = pivoted.setdefault(key, {x: row[x], **dict.fromkeys(groups)})
+        group = str(row[series])
+        if target[group] is not None:
+            raise ToolInputError(
+                f"x value {key!r} has more than one row for {series} {group!r}; aggregate to one row per x "
+                "and group."
+            )
+        target[group] = row[metric]
+    return groups, list(pivoted.values())
 
 
 @dataclass
@@ -262,9 +343,11 @@ class ToolRunner:
         query["rows"] = query["rows"][:ROWS_TO_UI]
         self.artifacts.queries.append(query)
         await self.emit("result", query)
-        plus = "+" if query["truncated"] else ""
-        note = f" (showing {len(shown)} of {query['row_count']}{plus} rows)"
-        return ToolResult(call.id, json.dumps({"columns": query["columns"], "rows": shown}) + note)
+        rows = json.dumps({"columns": query["columns"], "rows": shown})
+        if len(shown) < query["row_count"] or query["truncated"]:
+            plus = "+" if query["truncated"] else ""
+            return ToolResult(call.id, rows + _cut_off_note(len(shown), f"{query['row_count']}{plus}"))
+        return ToolResult(call.id, f"{rows} ({len(shown)} rows)")
 
     def _findings(self, call: ToolCall, args: FindingsInput) -> ToolResult:
         if not self.toolkit.facts:
@@ -276,7 +359,7 @@ class ToolRunner:
         return ToolResult(call.id, "\n".join(lines))
 
     async def _chart(self, call: ToolCall, args: ChartInput) -> ToolResult:
-        spec = self.toolkit.make_chart(args.kind, args.title, args.sql, args.x, args.y)
+        spec = self.toolkit.make_chart(args.kind, args.title, args.sql, args.x, args.y, series=args.series)
         self.artifacts.charts.append(spec)
         await self.emit("chart", spec)
         return ToolResult(call.id, f"Chart '{args.title}' rendered with {len(spec['data'])} points.")

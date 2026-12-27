@@ -151,6 +151,8 @@ Rules for numbers (these are checked automatically, and violations are rejected)
   exact, formatted value. Example: "Revenue grew {fact:compare.revenue.delta_pct} month over month."
 - Every claim and every recommendation must list the IDs of the facts it relies on in fact_ids.
 - Only cite IDs that appear in the registry. Dates and periods may be written as they appear in labels.
+- Describe a change by the period its label states: "vs previous month" is month-over-month, "over the
+  horizon" is the change across the whole history. Never call one the other.
 - Correlation is not causation: describe drivers as associations unless the facts show more.
 
 Write for a busy operator: a one-line headline, a short summary, two to five sections of concrete
@@ -279,11 +281,62 @@ def _check_one(
     return problems
 
 
+# The period a change covers, as written next to a number and as stated in the fact's label.
+_GRAINS = "day|week|month|quarter|year"
+_ABBREVIATIONS = {"dod": "day", "wow": "week", "mom": "month", "qoq": "quarter", "yoy": "year"}
+_PERIOD_OVER_PERIOD = re.compile(
+    rf"\b(?:({_GRAINS})[- ]over[- ](?:{_GRAINS})|(DoD|WoW|MoM|QoQ|YoY)"
+    rf"|(?:vs\.?|versus|from|over) (?:the )?(?:previous|prior|last) ({_GRAINS}))\b",
+    re.IGNORECASE,
+)
+_WHOLE_PERIOD = re.compile(
+    r"\b(?:over the (?:whole |full |entire )?(?:period|horizon)|overall|since the start)\b", re.IGNORECASE
+)
+# Punctuation ends a clause only before a space: "{fact:trend.revenue.x}" and "24.5" hold dots too.
+_CLAUSE = re.compile(r"[.;:,](?=\s|$)|\b(?:and|while|but|whereas)\b", re.IGNORECASE)
+
+
+def _fact_period(fact: Fact) -> str | None:
+    """'horizon' for a change over the whole history, a grain for a change vs the previous one."""
+    label = fact.label.lower()
+    if "over the horizon" in label:
+        return "horizon"
+    previous = re.search(rf"vs\.? previous ({_GRAINS})", label)
+    return previous.group(1) if previous else None
+
+
+def _period_problems(text: str, facts: Mapping[str, Fact], where: str) -> list[str]:
+    """A real number described as the wrong period ("26.7% month-over-month" for a whole-period change)."""
+    problems = []
+    for clause in _CLAUSE.split(text):
+        written = [
+            (m.group(0), (m.group(1) or _ABBREVIATIONS.get((m.group(2) or "").lower()) or m.group(3)).lower())
+            for m in _PERIOD_OVER_PERIOD.finditer(clause)
+        ]
+        whole = _WHOLE_PERIOD.search(clause)
+        for fact_id in PLACEHOLDER.findall(clause):
+            fact = facts.get(fact_id)
+            period = _fact_period(fact) if fact else None
+            if fact is None or period is None:
+                continue
+            for phrase, grain in written:
+                if period == "horizon" or grain != period:
+                    problems.append(
+                        f"{where}: {{fact:{fact_id}}} is the {fact.label!r}, but the text calls it {phrase!r}"
+                    )
+            if whole and period != "horizon":
+                phrase = whole.group(0)
+                problems.append(
+                    f"{where}: {{fact:{fact_id}}} is the {fact.label!r}, but the text calls it {phrase!r}"
+                )
+    return problems
+
+
 def check_grounding(draft: NarrativeDraft, facts: Mapping[str, Fact]) -> list[str]:
     dates = _date_numbers(facts.values())
 
     def _check_text(text: str, cited: list[str], facts: Mapping[str, Fact], where: str) -> list[str]:
-        return _check_one(text, cited, facts, where, dates)
+        return _check_one(text, cited, facts, where, dates) + _period_problems(text, facts, where)
 
     problems: list[str] = []
     problems += _check_text(draft.headline, [], facts, "headline")

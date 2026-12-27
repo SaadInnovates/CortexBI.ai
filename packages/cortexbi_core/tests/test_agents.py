@@ -23,6 +23,7 @@ from cortexbi_core.agents.narrative import (
     write_narrative,
 )
 from cortexbi_core.agents.sql import Sandbox, UnsafeSQLError, validate
+from cortexbi_core.agents.toolkit import ToolInputError, Toolkit
 from cortexbi_core.analytics import analyze
 from cortexbi_core.analytics.models import Fact
 from cortexbi_core.datasets.synthetic import retail_sales
@@ -142,6 +143,31 @@ def test_grounded_draft_passes_and_renders() -> None:
     assert check_grounding(draft, FACTS) == []  # "44.3M" matches the cited fact at written precision
     assert render(draft.headline, FACTS) == "Revenue up 24.5% in December"
     assert format_value(FACTS["compare.revenue.current"]) == "2.68M"
+
+
+def test_a_real_number_called_the_wrong_period_is_caught() -> None:
+    horizon = Fact(
+        id="trend.revenue.total_change_pct", label="revenue trend change over the horizon (%)", value=26.7
+    )
+    facts = {**FACTS, horizon.id: horizon}
+
+    def problems(headline: str) -> list[str]:
+        return check_grounding(_draft(headline=headline), facts)
+
+    # The whole-period change is not a monthly one (the slip the launch-film review found).
+    assert problems("Revenue surged {fact:trend.revenue.total_change_pct} month-over-month")
+    assert problems("Revenue up {fact:trend.revenue.total_change_pct} MoM")
+    assert problems("Revenue up {fact:compare.revenue.delta_pct} year-over-year")
+    assert problems("Revenue up {fact:compare.revenue.delta_pct} over the whole period")
+    # Described correctly, alone or side by side in one sentence.
+    assert problems("Revenue surged {fact:compare.revenue.delta_pct} month-over-month") == []
+    assert problems("Revenue up {fact:compare.revenue.delta_pct} vs the previous month") == []
+    assert problems("Revenue up {fact:trend.revenue.total_change_pct} over the horizon") == []
+    both = (
+        "Revenue rose {fact:compare.revenue.delta_pct} month-over-month, "
+        "and {fact:trend.revenue.total_change_pct} over the whole period"
+    )
+    assert problems(both) == []
 
 
 def test_invented_number_is_caught() -> None:
@@ -328,6 +354,69 @@ async def test_chat_agent_chart_and_invalid_tool_input() -> None:
     results = provider.requests[1].turns[-1].tool_results
     assert len(results) == 2  # both results returned in one user turn
     assert results[1].is_error
+
+
+def test_grouped_charts_get_one_series_per_group_and_zigzags_are_refused() -> None:
+    frame = pd.DataFrame(
+        {
+            "month": ["Jan", "Jan", "Feb", "Feb", "Feb"],
+            "channel": ["Online", "Direct", "Online", "Direct", "Partner"],
+            "revenue": [10.0, 30.0, 12.0, 35.0, 1.0],
+        }
+    )
+    toolkit = Toolkit(Sandbox.from_frame(frame))
+    sql = "SELECT month, channel, revenue FROM data"
+
+    chart = toolkit.make_chart("line", "Revenue by channel", sql, "month", ["revenue"], series="channel")
+    assert chart["y"] == ["Direct", "Online", "Partner"]  # largest group first
+    assert chart["data"] == [
+        {"month": "Jan", "Direct": 30.0, "Online": 10.0, "Partner": None},
+        {"month": "Feb", "Direct": 35.0, "Online": 12.0, "Partner": 1.0},
+    ]
+    assert (chart["series"], chart["metric"]) == ("channel", "revenue")  # enough to pivot again on refresh
+
+    with pytest.raises(ToolInputError, match="one line"):  # no series: every channel on one zigzag
+        toolkit.make_chart("line", "Revenue", sql, "month", ["revenue"])
+    assert toolkit.make_chart("scatter", "Revenue", sql, "month", ["revenue"])["data"]  # scatter may repeat
+    assert toolkit.make_chart("line", "Revenue", sql, "month", ["revenue"], check_rows=False)["data"]
+    with pytest.raises(ToolInputError, match="exactly one y"):
+        toolkit.make_chart(
+            "line",
+            "R",
+            "SELECT month, channel, revenue, revenue AS r2 FROM data",
+            "month",
+            ["revenue", "r2"],
+            series="channel",
+        )
+    six = Toolkit(
+        Sandbox.from_frame(pd.DataFrame({"month": ["Jan"] * 6, "channel": list("ABCDEF"), "revenue": 1.0}))
+    )
+    with pytest.raises(ToolInputError, match="at most 5"):
+        six.make_chart("line", "R", sql, "month", ["revenue"], series="channel")
+
+
+async def test_the_agent_is_told_loudly_when_a_result_is_cut_off() -> None:
+    frame = pd.DataFrame({"day": range(150), "v": range(150)})
+    provider = ScriptedProvider(
+        [
+            [
+                ToolCall("a", "run_sql", {"sql": "SELECT day, v FROM data ORDER BY day", "purpose": "all"}),
+                ToolCall("b", "run_sql", {"sql": "SELECT MAX(v) AS peak FROM data", "purpose": "peak"}),
+            ],
+            "Done.",
+        ]
+    )
+
+    async def emit(kind: str, payload: dict[str, Any]) -> None:
+        return None
+
+    await ChatAgent(provider, Sandbox.from_frame(frame)).answer([], "peak?", emit)
+    cut, whole = provider.requests[1].turns[-1].tool_results
+    assert "ONLY THE FIRST 100 OF 150 ROWS ARE SHOWN" in cut.content
+    assert "peaks" in cut.content
+    assert json.loads(cut.content.split("\n\n")[0])["rows"][-1] == {"day": 99, "v": 99}
+    assert whole.content.endswith("(1 rows)")
+    assert "ONLY" not in whole.content
 
 
 async def test_chat_agent_step_limit() -> None:

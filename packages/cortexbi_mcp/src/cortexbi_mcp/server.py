@@ -79,11 +79,15 @@ def build_server(toolkit: Toolkit, *, name: str = "cortexbi") -> MCPServer:
         return {"findings": toolkit.get_findings(prefix)}
 
     @server.tool(annotations=READ_ONLY)
-    def make_chart(kind: ChartKind, title: str, sql: str, x: str, y: list[str]) -> dict[str, Any]:
+    def make_chart(
+        kind: ChartKind, title: str, sql: str, x: str, y: list[str], *, series: str = ""
+    ) -> dict[str, Any]:
         """Build a chart spec (kind, axes, data rows) from a SELECT over `data`. `x` is the
-        category or time column and `y` the numeric columns of the query result."""
+        category or time column and `y` the numeric columns of the query result. When the
+        result has one row per x and group (e.g. month and channel), set `series` to the group
+        column and give one `y`: each group becomes its own line (at most 5)."""
         try:
-            return toolkit.make_chart(kind, title, sql, x, y)
+            return toolkit.make_chart(kind, title, sql, x, y, series=series)
         except (UnsafeSQLError, ToolInputError) as error:
             raise ToolError(str(error)) from error
 

@@ -25,7 +25,8 @@ export type ChartSpec = {
   data: Record<string, unknown>[];
 };
 
-const num = (v: unknown) => (typeof v === "number" ? v : Number(v));
+// No value (a group with no rows for that x) is a gap in the line, not a drop to zero.
+const num = (v: unknown) => (typeof v === "number" ? v : v === null || v === undefined || v === "" ? null : Number(v));
 
 function queryOption(spec: ChartSpec): { option: EChartsOption; shown: string[]; kind: ChartSpec["kind"] } {
   const categories = spec.data.map((row) => String(row[spec.x] ?? ""));
