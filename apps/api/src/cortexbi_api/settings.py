@@ -97,6 +97,19 @@ class Settings(BaseSettings):
     narrative_key: Literal["primary", "secondary"] = "primary"
     # "team": a lead agent delegating to a data analyst and a chart designer (multi-agent);
     # "single": one agent with every tool (fewer model calls).
+    # Fallbacks, tried in this order when the main provider fails (rate limit, refused account,
+    # outage). Each is on when its key is set. Both speak the OpenAI Chat Completions API.
+    # Each model setting can list several models, comma-separated, tried in order.
+    # Gemini: a key from aistudio.google.com (free tier: no billing linked).
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-flash-latest,gemini-flash-lite-latest"
+    # Cohere: a key from dashboard.cohere.com. Trial keys: 1,000 calls a month, 20 a minute,
+    # and not allowed for production or commercial use.
+    cohere_api_key: SecretStr | None = None
+    cohere_model: str = "command-a-plus-05-2026"
+    # OpenRouter: a key from openrouter.ai. Models ending in ":free" cost nothing (50 requests a day).
+    openrouter_api_key: SecretStr | None = None
+    openrouter_model: str = "openai/gpt-oss-120b"
     chat_mode: Literal["team", "single"] = "team"
     chat_rate_limit_per_minute: int = 20
     chat_max_exchanges: int = 40

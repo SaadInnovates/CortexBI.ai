@@ -89,6 +89,11 @@ Optional:
 - Email: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`.
 - Google sign-in: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. Add
   `<WEB_URL>/api/v1/auth/google/callback` as a redirect URI in the Google Cloud console.
+- AI fallbacks, used when Groq fails (rate limit, refused account, outage): `GEMINI_API_KEY`
+  (from aistudio.google.com; free while no billing is linked), `COHERE_API_KEY` (a production key:
+  Cohere's trial keys are not allowed for production use) and `OPENROUTER_API_KEY`, tried in that
+  order. `GEMINI_MODEL`, `COHERE_MODEL` and `OPENROUTER_MODEL` choose the models; each can list
+  several, comma-separated, tried in order.
 - AI traces: `LANGSMITH_API_KEY`. Leave `LANGSMITH_LOG_CONTENT` off in production; it would send
   customer prompts and data to LangSmith.
 

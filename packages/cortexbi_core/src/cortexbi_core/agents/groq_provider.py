@@ -339,11 +339,19 @@ def _to_tool(tool: ToolSpec) -> dict[str, Any]:
     }
 
 
-def _to_messages(turn: Turn) -> list[dict[str, Any]]:
+def _to_messages(turn: Turn, *, extras: bool = False) -> list[dict[str, Any]]:
+    """OpenAI-shaped messages for ``turn``. ``extras`` keeps provider-specific fields on tool
+    calls (Gemini's thought signatures); other providers may reject them, so they are dropped."""
     if turn.role == "assistant":
         state = turn.provider_state
         if isinstance(state, dict) and state.get("provider") == _STATE_TAG:
-            return [state["message"]]
+            replay = state["message"]
+            if not extras and any("extra_content" in call for call in replay.get("tool_calls") or ()):
+                calls = [
+                    {k: v for k, v in call.items() if k != "extra_content"} for call in replay["tool_calls"]
+                ]
+                replay = {**replay, "tool_calls": calls}
+            return [replay]
         # History written by another provider: rebuild from the neutral parts.
         message: dict[str, Any] = {"role": "assistant", "content": turn.text or None}
         if turn.tool_calls:

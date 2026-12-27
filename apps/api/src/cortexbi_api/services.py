@@ -148,11 +148,46 @@ def make_llm_roles(settings: Settings) -> dict[str, LLMProvider]:
             api_key=api_key,
             tokens_per_minute=settings.groq_tokens_per_minute or None,
         )
-    return roles
+    return {role: with_fallbacks(settings, provider) for role, provider in roles.items()}
 
 
 def _secret(value: SecretStr | None) -> str | None:
     return (value.get_secret_value() or None) if value is not None else None
+
+
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+COHERE_URL = "https://api.cohere.ai/compatibility/v1"
+
+
+def fallback_providers(settings: Settings) -> list[LLMProvider]:
+    """The configured fallbacks, in the order they are tried: Gemini, Cohere, OpenRouter.
+
+    Each model setting can list several models, comma-separated, tried in order (Gemini often
+    answers "high demand" for one model while another is free)."""
+    from cortexbi_core.agents.groq_provider import split_keys  # noqa: PLC0415
+    from cortexbi_core.agents.openai_compat import OPENROUTER_URL, OpenAICompatProvider  # noqa: PLC0415
+
+    services = [
+        ("gemini", _secret(settings.gemini_api_key), settings.gemini_model, GEMINI_URL),
+        ("cohere", _secret(settings.cohere_api_key), settings.cohere_model, COHERE_URL),
+        ("openrouter", _secret(settings.openrouter_api_key), settings.openrouter_model, OPENROUTER_URL),
+    ]
+    return [
+        OpenAICompatProvider(model, api_key=key, base_url=url, name=name)
+        for name, key, models, url in services
+        if key
+        for model in split_keys(models)
+    ]
+
+
+def with_fallbacks(settings: Settings, provider: LLMProvider) -> LLMProvider:
+    """``provider`` alone, or with the configured fallbacks behind it."""
+    backups = fallback_providers(settings)
+    if not backups:
+        return provider
+    from cortexbi_core.agents.fallback import FallbackProvider  # noqa: PLC0415
+
+    return FallbackProvider([provider, *backups])
 
 
 def make_llm(settings: Settings) -> LLMProvider | None:
@@ -160,16 +195,19 @@ def make_llm(settings: Settings) -> LLMProvider | None:
         from cortexbi_core.agents.groq_provider import DEFAULT_MODEL, GroqProvider  # noqa: PLC0415
 
         key = settings.groq_api_key.get_secret_value() if settings.groq_api_key else None
-        return GroqProvider(
-            settings.llm_model or DEFAULT_MODEL,
-            api_key=key,
-            tokens_per_minute=settings.groq_tokens_per_minute or None,
+        return with_fallbacks(
+            settings,
+            GroqProvider(
+                settings.llm_model or DEFAULT_MODEL,
+                api_key=key,
+                tokens_per_minute=settings.groq_tokens_per_minute or None,
+            ),
         )
     if settings.llm_provider == "anthropic":
         from cortexbi_core.agents.claude import DEFAULT_MODEL as CLAUDE_MODEL  # noqa: PLC0415
         from cortexbi_core.agents.claude import ClaudeProvider  # noqa: PLC0415 - only when enabled
 
-        return ClaudeProvider(settings.llm_model or CLAUDE_MODEL)
+        return with_fallbacks(settings, ClaudeProvider(settings.llm_model or CLAUDE_MODEL))
     if settings.llm_provider == "fake":
         from cortexbi_core.agents.fake import ScriptedProvider  # noqa: PLC0415
 

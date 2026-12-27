@@ -341,7 +341,7 @@ async def test_chat_team_mode_streams_delegation_and_stores_only_lead_turns(
 def test_groq_key_from_settings_reaches_the_client(monkeypatch: pytest.MonkeyPatch) -> None:
     """A key in .env is only loaded into Settings, never os.environ, so it must be passed explicitly."""
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    provider = make_llm(Settings(llm_provider="groq", groq_api_key="gsk_test_only"))  # type: ignore[arg-type]
+    provider = make_llm(Settings(_env_file=None, llm_provider="groq", groq_api_key="gsk_test_only"))  # type: ignore[call-arg]
     assert isinstance(provider, GroqProvider)
     assert provider._get_client().api_key == "gsk_test_only"
 
@@ -431,3 +431,37 @@ def test_empty_env_lines_count_as_unset() -> None:
     analyst = roles["data_analyst"]
     assert isinstance(analyst, GroqProvider)
     assert analyst._get_client().api_key == "gsk_primary_test"  # empty second key: fall back
+
+
+def test_fallbacks_wrap_every_provider_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cortexbi_core.agents.fallback import FallbackProvider  # noqa: PLC0415
+    from cortexbi_core.agents.openai_compat import OpenAICompatProvider  # noqa: PLC0415
+
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        llm_provider="groq",
+        groq_api_key="gsk_test_only",
+        analyst_model="openai/gpt-oss-20b",
+        gemini_api_key="gemini_test_only",
+        gemini_model="gemini-fast, gemini-lite",
+        cohere_api_key="cohere_test_only",
+        openrouter_api_key="or_test_only",
+    )
+    main = make_llm(settings)
+    analyst = make_llm_roles(settings)["data_analyst"]
+    for chain in (main, analyst):
+        assert isinstance(chain, FallbackProvider)
+        assert isinstance(chain.providers[0], GroqProvider)
+        backups = chain.providers[1:]
+        assert all(isinstance(p, OpenAICompatProvider) for p in backups)
+        assert [(p.name, p.model) for p in backups] == [
+            ("gemini", "gemini-fast"),
+            ("gemini", "gemini-lite"),
+            ("cohere", "command-a-plus-05-2026"),
+            ("openrouter", "openai/gpt-oss-120b"),
+        ]
+    assert analyst.model == "openai/gpt-oss-20b"  # reported as the main provider's model
+
+    plain = make_llm(Settings(_env_file=None, llm_provider="groq", groq_api_key="gsk_test_only"))  # type: ignore[call-arg]
+    assert isinstance(plain, GroqProvider)  # no fallback keys: no wrapper
